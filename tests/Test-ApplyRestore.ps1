@@ -38,12 +38,14 @@ function Run($argList) {
   $env:USERPROFILE = Join-Path $Sandbox 'Home'; $env:OMARCHY_BASELINE = Join-Path $Sandbox 'baseline.json'
   # same shell as the test, so CI covers both Windows PowerShell 5.1 and PowerShell 7
   $out = & (Get-Process -Id $PID).Path -NoProfile -ExecutionPolicy Bypass -File (Join-Path $Root 'scripts\Set-OmarchyTheme.ps1') -Apps $Apps @argList 2>&1 | Out-String
+  $script:Log += $out
   if ($env:OMARCHY_TEST_VERBOSE) { Write-Host $out }
   if ($out -match 'WARNING|failed') { throw "Applier reported a problem:`n$out" }
 }
 
 $saved = @{ APPDATA = $env:APPDATA; LOCALAPPDATA = $env:LOCALAPPDATA; USERPROFILE = $env:USERPROFILE; OMARCHY_BASELINE = $env:OMARCHY_BASELINE }
 $fail = @()
+$script:Log = ''
 try {
   foreach ($k in $files.Keys) {
     $p = Join-Path $Sandbox $k
@@ -68,5 +70,5 @@ try {
   foreach ($k in $saved.Keys) { Set-Item "env:$k" $saved[$k] }
   Remove-Item $Sandbox -Recurse -Force -ErrorAction SilentlyContinue
 }
-if ($fail) { $fail | ForEach-Object { Write-Host "FAIL $_" -ForegroundColor Red }; exit 1 }
+if ($fail) { Write-Host $script:Log; $fail | ForEach-Object { Write-Host "FAIL $_" -ForegroundColor Red }; exit 1 }
 Write-Host "Apply is idempotent and restore gives back the originals ($Apps)." -ForegroundColor Green
