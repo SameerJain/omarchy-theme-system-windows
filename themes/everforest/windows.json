@@ -1,0 +1,11 @@
+{
+  "backgroundDark": "#21272c",
+  "extra": {
+    "border": "#3d484d",
+    "orange": "#e09d7f"
+  },
+  "source": "Omarchy (omacom/omarchy/themes/everforest/colors.toml)",
+  "vscode": {
+    "extension": "sainnhe.everforest"
+  }
+}

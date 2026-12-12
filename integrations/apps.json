@@ -1,13 +1,195 @@
 [
-  { "name": "Discord", "mode": "plugin", "route": "Vencord or BetterDiscord CSS theme", "safe": true },
-  { "name": "Firefox", "mode": "userChrome", "route": "Firefox profile chrome/userChrome.css", "safe": true },
-  { "name": "Zen Browser", "mode": "userChrome", "route": "Zen profile chrome/userChrome.css", "safe": true },
-  { "name": "WezTerm", "mode": "config", "route": "Lua config palette include", "safe": true },
-  { "name": "Alacritty", "mode": "config", "route": "TOML colors section", "safe": true },
-  { "name": "Kitty", "mode": "config", "route": "kitty.conf color entries", "safe": true },
-  { "name": "Slack", "mode": "plugin", "route": "Custom CSS only", "safe": false },
-  { "name": "Notion", "mode": "plugin", "route": "Custom CSS only", "safe": false },
-  { "name": "Docker Desktop", "mode": "dark", "route": "Native dark mode", "safe": true },
-  { "name": "GitHub Desktop", "mode": "dark", "route": "Native dark mode", "safe": true },
-  { "name": "Microsoft Office", "mode": "dark", "route": "Native Office theme", "safe": true }
+  {
+    "key": "terminal",
+    "label": "Terminal",
+    "file": "terminal.ps1",
+    "detect": "Test-Path \"$env:LOCALAPPDATA\\Packages\\Microsoft.WindowsTerminal_8wekyb3d8bbwe\\LocalState\\settings.json\""
+  },
+  {
+    "key": "vscode",
+    "label": "VS Code",
+    "file": "vscode.ps1",
+    "detect": "Test-Path \"$env:APPDATA\\Code\\User\\settings.json\""
+  },
+  {
+    "key": "windows",
+    "label": "Windows+wallpaper",
+    "file": "windows.ps1",
+    "detect": "$true"
+  },
+  {
+    "key": "flow",
+    "label": "Flow Launcher",
+    "file": "flow.ps1",
+    "detect": "Test-Path \"$env:APPDATA\\FlowLauncher\\Settings\\Settings.json\""
+  },
+  {
+    "key": "cursor",
+    "label": "Cursor",
+    "file": "cursor.ps1",
+    "detect": "Test-Path \"$env:APPDATA\\Cursor\\User\\settings.json\""
+  },
+  {
+    "key": "powertoys",
+    "label": "PowerToys",
+    "file": "powertoys.ps1",
+    "detect": "Test-Path \"$env:LOCALAPPDATA\\Microsoft\\PowerToys\\settings.json\""
+  },
+  {
+    "key": "shell",
+    "label": "Shell prompt",
+    "file": "shell.ps1",
+    "detect": "$true"
+  },
+  {
+    "key": "obsidian",
+    "label": "Obsidian",
+    "file": "obsidian.ps1",
+    "detect": "Test-Path \"$env:APPDATA\\obsidian\\obsidian.json\""
+  },
+  {
+    "key": "chrome",
+    "label": "Chrome",
+    "file": "browsers.ps1",
+    "detect": "Test-Path \"$env:LOCALAPPDATA\\Google\\Chrome\\User Data\\Default\\Preferences\"",
+    "note": "Toolbar tint is a browser policy: Windows asks for admin once"
+  },
+  {
+    "key": "edge",
+    "label": "Edge",
+    "file": "browsers.ps1",
+    "detect": "Test-Path \"$env:LOCALAPPDATA\\Microsoft\\Edge\\User Data\\Default\\Preferences\"",
+    "note": "Toolbar tint is a browser policy: Windows asks for admin once"
+  },
+  {
+    "key": "brave",
+    "label": "Brave",
+    "file": "browsers.ps1",
+    "detect": "Test-Path \"$env:LOCALAPPDATA\\BraveSoftware\\Brave-Browser\\User Data\\Default\\Preferences\"",
+    "note": "Toolbar tint is a browser policy: Windows asks for admin once"
+  },
+  {
+    "key": "zen",
+    "label": "Zen Browser",
+    "file": "firefox.ps1",
+    "detect": "Test-Path \"$env:APPDATA\\zen\\profiles.ini\"",
+    "note": "Restart Zen to load userChrome.css"
+  },
+  {
+    "key": "firefox",
+    "label": "Firefox",
+    "file": "firefox.ps1",
+    "detect": "Test-Path \"$env:APPDATA\\Mozilla\\Firefox\\profiles.ini\"",
+    "note": "Restart Firefox to load userChrome.css"
+  },
+  {
+    "key": "thunderbird",
+    "label": "Thunderbird",
+    "file": "firefox.ps1",
+    "detect": "Test-Path \"$env:APPDATA\\Thunderbird\\profiles.ini\"",
+    "note": "Restart Thunderbird to load userChrome.css"
+  },
+  {
+    "key": "alacritty",
+    "label": "Alacritty",
+    "file": "alacritty.ps1",
+    "detect": "Test-Path \"$env:APPDATA\\alacritty\""
+  },
+  {
+    "key": "wezterm",
+    "label": "WezTerm",
+    "file": "wezterm.ps1",
+    "detect": "(Test-Path \"$env:USERPROFILE\\.config\\wezterm\") -or (Test-Path \"$env:USERPROFILE\\.wezterm.lua\")",
+    "note": "Set config.color_scheme = 'Omarchy' once"
+  },
+  {
+    "key": "discord",
+    "label": "Discord (Vencord/BetterDiscord)",
+    "file": "discord.ps1",
+    "detect": "(Test-Path \"$env:APPDATA\\Vencord\") -or (Test-Path \"$env:APPDATA\\vesktop\") -or (Test-Path \"$env:APPDATA\\Equicord\") -or (Test-Path \"$env:APPDATA\\BetterDiscord\")",
+    "note": "Vencord's ClientTheme gets the theme color (Discord's own Nitro themes are account-only). Close Discord before applying."
+  },
+  {
+    "key": "spotify",
+    "label": "Spotify (Spicetify)",
+    "file": "spotify.ps1",
+    "detect": "[bool](Get-Command spicetify -ErrorAction SilentlyContinue)",
+    "note": "Needs Spicetify; runs spicetify apply"
+  },
+  {
+    "key": "starship",
+    "label": "Starship",
+    "file": "starship.ps1",
+    "detect": "Test-Path \"$env:USERPROFILE\\.config\\starship.toml\""
+  },
+  {
+    "key": "console",
+    "label": "Console colors",
+    "file": "console.ps1",
+    "detect": "$true"
+  },
+  {
+    "key": "icons",
+    "label": "Desktop + folder icons",
+    "file": "icons.ps1",
+    "detect": "$true"
+  },
+  {
+    "key": "extras",
+    "label": "lazygit",
+    "file": "extras.ps1",
+    "detect": "[bool](Get-Command lazygit -ErrorAction SilentlyContinue)"
+  },
+  {
+    "key": "opencode",
+    "label": "OpenCode",
+    "file": "opencode.ps1",
+    "detect": "[bool](Get-Command opencode -ErrorAction SilentlyContinue)"
+  },
+  {
+    "key": "btop",
+    "label": "btop",
+    "file": "btop.ps1",
+    "detect": "[bool](Get-Command btop -ErrorAction SilentlyContinue)"
+  },
+  {
+    "key": "cli",
+    "label": "CLI (bat/delta/fzf/eza)",
+    "file": "cli.ps1",
+    "detect": "[bool](Get-Command bat -ErrorAction SilentlyContinue)"
+  },
+  {
+    "key": "nvim",
+    "label": "Neovim",
+    "file": "nvim.ps1",
+    "detect": "Test-Path \"$env:LOCALAPPDATA\\nvim\\lua\\plugins\"",
+    "note": "LazyVim config"
+  },
+  {
+    "key": "jetbrains",
+    "label": "JetBrains IDEs",
+    "file": "jetbrains.ps1",
+    "detect": "Test-Path \"$env:APPDATA\\JetBrains\"",
+    "note": "Light/dark scheme only"
+  },
+  {
+    "key": "office",
+    "label": "Microsoft Office",
+    "file": "office.ps1",
+    "detect": "Test-Path \"HKCU:\\SOFTWARE\\Microsoft\\Office\\16.0\\Common\"",
+    "note": "Follows Windows dark/light; Office has no custom colors"
+  },
+  {
+    "key": "rainmeter",
+    "label": "Rainmeter",
+    "file": "rainmeter.ps1",
+    "detect": "Test-Path \"C:\\Program Files\\Rainmeter\\Rainmeter.exe\""
+  },
+  {
+    "key": "omarchywm",
+    "label": "Tiling WM + bar",
+    "file": "omarchywm.ps1",
+    "detect": "Test-Path \"$env:USERPROFILE\\.glzr\\zebar\\omarchy\"",
+    "note": "Needs vendor\\omarchy-wm installed"
+  }
 ]

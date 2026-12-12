@@ -1,0 +1,11 @@
+{
+  "extra": {
+    "border": "#45475a",
+    "orange": "#f6b6ab"
+  },
+  "displayName": "Catppuccin Mocha",
+  "source": "Omarchy (omacom/omarchy/themes/catppuccin/colors.toml)",
+  "vscode": {
+    "extension": "Catppuccin.catppuccin-vsc"
+  }
+}

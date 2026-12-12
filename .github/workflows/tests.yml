@@ -1,0 +1,27 @@
+name: Tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: windows-latest
+    strategy:
+      matrix:
+        shell: [powershell, pwsh]
+    defaults:
+      run:
+        shell: ${{ matrix.shell }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Parse
+        run: ./tests/Test-Parse.ps1
+      - name: Themes
+        run: ./tests/Test-Themes.ps1
+      - name: Apply and restore in a sandbox
+        run: ./tests/Test-ApplyRestore.ps1

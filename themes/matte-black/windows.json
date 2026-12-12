@@ -1,0 +1,10 @@
+{
+  "backgroundDark": "#0d0d0d",
+  "extra": {
+    "border": "#2a2a2a",
+    "gutter": "#333333",
+    "orange": "#c63d3d",
+    "purple": "#D35F5F"
+  },
+  "source": "Omarchy (omacom/omarchy/themes/matte-black/colors.toml)"
+}

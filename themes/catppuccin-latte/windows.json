@@ -1,0 +1,11 @@
+{
+  "backgroundDark": "#e3e4e8",
+  "extra": {
+    "border": "#ccd0da",
+    "orange": "#d84e2b"
+  },
+  "source": "Omarchy (omacom/omarchy/themes/catppuccin-latte/colors.toml)",
+  "vscode": {
+    "extension": "Catppuccin.catppuccin-vsc"
+  }
+}

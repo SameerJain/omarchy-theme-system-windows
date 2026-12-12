@@ -1,5 +1,6 @@
 # Omarchy Theme System for Windows - graphical theme picker v2 (WPF, no dependencies)
-# Features: live self-theming, search, per-app toggles with install detection,
+# Features: live self-theming, type-to-search, keyboard control, remembered choices,
+# per-app toggles with install detection, theme install from URL,
 # terminal/editor/browser preview, apply log.
 Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase
 
@@ -8,42 +9,19 @@ if (-not $Root -or $Root -eq "") { throw "Could not resolve the Omarchy project 
 $ThemesDir = Join-Path $Root "themes"
 $ApplyScript = Join-Path $Root "scripts\Set-OmarchyTheme.ps1"
 $LogDir = Join-Path $Root "logs"
+$BaselinePath = Join-Path $Root "factory\baseline.json"
+# last theme and ticked apps, kept per user outside the install folder
+$PrefsPath = Join-Path $env:LOCALAPPDATA "OmarchyThemeSystem\picker.json"
+$Prefs = $null
+try { $Prefs = Get-Content $PrefsPath -Raw -ErrorAction Stop | ConvertFrom-Json } catch {}
 
-$ThemeFiles = Get-ChildItem (Join-Path $ThemesDir "*.json") | Sort-Object Name
-$Themes = @()
-foreach ($f in $ThemeFiles) {
-  try {
-    $j = Get-Content $f.FullName -Raw | ConvertFrom-Json
-    if ($j) { $Themes += $j }
-  } catch {}
-}
+. (Join-Path $Root "scripts\Theme.ps1")
+$Themes = @(Get-OmarchyThemes $Root)
 
-$AppDefs = @(
-  @{ Key='terminal';  Label='Terminal';    Test={ Test-Path "$env:LOCALAPPDATA\Packages\Microsoft.WindowsTerminal_8wekyb3d8bbwe\LocalState\settings.json" } },
-  @{ Key='vscode';    Label='VS Code';     Test={ Test-Path "$env:APPDATA\Code\User\settings.json" } },
-  @{ Key='cursor';    Label='Cursor';      Test={ Test-Path "$env:APPDATA\Cursor\User\settings.json" } },
-  @{ Key='windows';   Label='Windows+wallpaper'; Test={ $true } },
-  @{ Key='flow';      Label='Flow Launcher'; Test={ Test-Path "$env:APPDATA\FlowLauncher\Settings\Settings.json" } },
-  @{ Key='chrome';    Label='Chrome';      Test={ Test-Path "$env:LOCALAPPDATA\Google\Chrome\User Data\Default\Preferences" } },
-  @{ Key='edge';      Label='Edge';        Test={ Test-Path "$env:LOCALAPPDATA\Microsoft\Edge\User Data\Default\Preferences" } },
-  @{ Key='zen';       Label='Zen Browser'; Test={ Test-Path "$env:APPDATA\zen\profiles.ini" } },
-  @{ Key='discord';   Label='Discord theme plugin'; Test={ Test-Path "$env:APPDATA\Vencord" -or Test-Path "$env:APPDATA\BetterDiscord" } },
-  @{ Key='shell';     Label='Shell prompt'; Test={ $true } },
-  @{ Key='obsidian';  Label='Obsidian';    Test={ Test-Path "$env:USERPROFILE\Documents\Software\Obsidian Vault\.obsidian\appearance.json" } },
-  @{ Key='starship';  Label='Starship';    Test={ Test-Path "$env:USERPROFILE\.config\starship.toml" } },
-  @{ Key='powertoys'; Label='PowerToys';   Test={ Test-Path "$env:LOCALAPPDATA\Microsoft\PowerToys\settings.json" } },
-  @{ Key='yasb';      Label='YASB (staged)'; Test={ Test-Path "$env:USERPROFILE\.config\yasb\styles.css" } },
-  @{ Key='console';   Label='Console colors'; Test={ $true } },
-  @{ Key='icons';     Label='Desktop + folder icons'; Test={ $true } },
-  @{ Key='extras';    Label='lazygit';     Test={ [bool](Get-Command lazygit -ErrorAction SilentlyContinue) } },
-  @{ Key='opencode';  Label='OpenCode';    Test={ [bool](Get-Command opencode -ErrorAction SilentlyContinue) } },
-  @{ Key='btop';      Label='btop';        Test={ [bool](Get-Command btop -ErrorAction SilentlyContinue) } },
-  @{ Key='cli';       Label='CLI (bat/delta/fzf/eza)'; Test={ [bool](Get-Command bat -ErrorAction SilentlyContinue) } },
-  @{ Key='nvim';      Label='Neovim';      Test={ Test-Path "$env:LOCALAPPDATA\nvim\init.lua" } },
-  @{ Key='jetbrains'; Label='JetBrains IDEs'; Test={ Test-Path "$env:APPDATA\JetBrains" } },
-  @{ Key='rainmeter'; Label='Rainmeter';   Test={ Test-Path "C:\Program Files\Rainmeter\Rainmeter.exe" } },
-  @{ Key='omarchywm'; Label='Tiling WM + bar'; Test={ Test-Path "$env:USERPROFILE\.glzr\zebar\omarchy" } }
-)
+# integrations\apps.json lists every app in apply order; detect is a PowerShell expression
+$AppDefs = @(Get-Content (Join-Path $Root "integrations\apps.json") -Raw | ConvertFrom-Json | ForEach-Object {
+  @{ Key = $_.key; Label = $_.label; Note = $_.note; Test = [scriptblock]::Create($_.detect) }
+})
 foreach ($a in $AppDefs) { try { $a.Found = [bool](& $a.Test) } catch { $a.Found = $false } }
 
 [xml]$xaml = @"
@@ -59,18 +37,19 @@ foreach ($a in $AppDefs) { try { $a.Found = [bool](& $a.Test) } catch { $a.Found
     </Grid.RowDefinitions>
     <StackPanel Grid.Row="0" Orientation="Vertical" Margin="0,0,0,12">
       <TextBlock Text="Omarchy Theme System for Windows" FontSize="22" FontWeight="Bold"/>
-      <TextBlock Text="Scroll through the themes, preview the palette, then apply it across the apps you choose." FontSize="12" Foreground="#787c99" TextWrapping="Wrap"/>
+      <TextBlock Text="Type to search, arrows to browse, Enter to apply, Esc to close." FontSize="12" Foreground="#787c99" TextWrapping="Wrap"/>
+      <TextBox x:Name="Search" Margin="0,8,0,0" Height="30" FontSize="14" VerticalContentAlignment="Center" Background="#16161e" Foreground="#c0caf5" BorderBrush="#292e42"/>
     </StackPanel>
     <Grid Grid.Row="1">
-      <Grid.RowDefinitions><RowDefinition Height="132"/><RowDefinition Height="*"/></Grid.RowDefinitions>
-      <ListBox x:Name="ThemeList" Grid.Row="0" Height="124" Background="#16161e" Foreground="#c0caf5" BorderBrush="#292e42" FontSize="14" ScrollViewer.HorizontalScrollBarVisibility="Auto" ScrollViewer.VerticalScrollBarVisibility="Disabled" HorizontalContentAlignment="Stretch">
+      <Grid.RowDefinitions><RowDefinition Height="168"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+      <ListBox x:Name="ThemeList" Grid.Row="0" Height="160" VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.ScrollUnit="Pixel" Background="#16161e" Foreground="#c0caf5" BorderBrush="#292e42" FontSize="14" ScrollViewer.HorizontalScrollBarVisibility="Auto" ScrollViewer.VerticalScrollBarVisibility="Disabled" HorizontalContentAlignment="Stretch">
         <ListBox.ItemsPanel>
-          <ItemsPanelTemplate><StackPanel Orientation="Horizontal"/></ItemsPanelTemplate>
+          <ItemsPanelTemplate><VirtualizingStackPanel Orientation="Horizontal"/></ItemsPanelTemplate>
         </ListBox.ItemsPanel>
         <ListBox.ItemTemplate>
           <DataTemplate>
-            <Border Background="#20212e" CornerRadius="8" Padding="12" Margin="0,0,8,0">
-              <StackPanel Width="150"><Image Source="{Binding Preview}" Height="58" Stretch="UniformToFill"/><TextBlock Text="{Binding Label}" Margin="0,8,0,0" FontWeight="SemiBold" TextWrapping="Wrap"/></StackPanel>
+            <Border Background="{Binding CardBg}" CornerRadius="8" Padding="12" Margin="0,0,8,0">
+              <StackPanel Width="150"><Image Source="{Binding Preview}" Height="58" Stretch="UniformToFill"/><TextBlock Text="{Binding Label}" Foreground="{Binding CardFg}" Margin="0,8,0,0" FontWeight="SemiBold" TextWrapping="Wrap"/></StackPanel>
             </Border>
           </DataTemplate>
         </ListBox.ItemTemplate>
@@ -107,7 +86,7 @@ foreach ($a in $AppDefs) { try { $a.Found = [bool](& $a.Test) } catch { $a.Found
         <ComboBox x:Name="WallBox"/>
         <Image x:Name="WallPreview" Margin="0,8,0,0" MaxHeight="180" Stretch="Uniform"/>
         <TextBlock Text="Integrations" Foreground="#787c99" Margin="0,10,0,4" FontWeight="Bold"/>
-        <ScrollViewer Height="92" VerticalScrollBarVisibility="Auto" Background="#16161e" Padding="8">
+        <ScrollViewer x:Name="AppScroll" Height="92" VerticalScrollBarVisibility="Auto" Padding="8">
           <WrapPanel x:Name="AppPanel" Orientation="Horizontal"/>
         </ScrollViewer>
         <TextBlock x:Name="Status" Text="Select a theme, tick apps, Apply." Foreground="#7aa2f7" Margin="0,10,0,0" TextWrapping="Wrap"/>
@@ -115,12 +94,18 @@ foreach ($a in $AppDefs) { try { $a.Found = [bool](& $a.Test) } catch { $a.Found
       </StackPanel>
       </ScrollViewer>
     </Grid>
-    <StackPanel Grid.Row="2" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,14,0,0">
+    <DockPanel Grid.Row="2" Margin="0,14,0,0">
+    <StackPanel DockPanel.Dock="Left" Orientation="Horizontal">
+      <TextBox x:Name="ThemeUrl" Width="260" Height="32" VerticalContentAlignment="Center" Background="#16161e" Foreground="#c0caf5" BorderBrush="#292e42" ToolTip="GitHub URL of an Omarchy theme"/>
+      <Button x:Name="BtnInstall" Content="Install theme" Width="100" Height="32" Margin="8,0,0,0" Background="#16161e" Foreground="#c0caf5" BorderBrush="#292e42"/>
+    </StackPanel>
+    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
       <Button x:Name="BtnApply" Content="Apply" Width="80" Height="32" Margin="0,0,8,0" Background="#7aa2f7" Foreground="#1a1b26" FontWeight="Bold"/>
       <Button x:Name="BtnRestart" Content="Apply + Restart apps" Width="150" Height="32" Margin="0,0,8,0" Background="#bb9af7" Foreground="#1a1b26" FontWeight="Bold"/>
       <Button x:Name="BtnUpdate" Content="Update" Width="80" Height="32" Margin="0,0,8,0" Background="#9ece6a" Foreground="#1a1b26" FontWeight="Bold"/>
       <Button x:Name="BtnClose" Content="Close" Width="80" Height="32" Background="#16161e" Foreground="#c0caf5" BorderBrush="#292e42"/>
     </StackPanel>
+    </DockPanel>
   </Grid>
 </Window>
 "@
@@ -148,34 +133,57 @@ $BtnApply = $win.FindName("BtnApply")
 $BtnRestart = $win.FindName("BtnRestart")
 $BtnUpdate = $win.FindName("BtnUpdate")
 $BtnClose = $win.FindName("BtnClose")
+$Search = $win.FindName("Search")
+$ThemeUrl = $win.FindName("ThemeUrl")
+$BtnInstall = $win.FindName("BtnInstall")
 
 $Shown = @()
 $NormalLabel = "<< Normal (pre-Omarchy look)"
+# cards show a 300px decode, not the full wallpaper (the theme folders hold ~76 MB of art)
+$ThumbCache = @{}
+function Get-Thumb($path) {
+  if (-not $path -or -not (Test-Path $path)) { return $null }
+  if (-not $ThumbCache[$path]) {
+    try {
+      $bmp = New-Object Windows.Media.Imaging.BitmapImage
+      $bmp.BeginInit(); $bmp.UriSource = (New-Object System.Uri $path); $bmp.DecodePixelWidth = 300
+      $bmp.CacheOption = [Windows.Media.Imaging.BitmapCacheOption]::OnLoad; $bmp.EndInit(); $bmp.Freeze()
+      $ThumbCache[$path] = $bmp
+    } catch { return $null }
+  }
+  return $ThumbCache[$path]
+}
+
 function Refresh-List {
   $ThemeList.Items.Clear()
   $script:Shown = @()
-  [void]$ThemeList.Items.Add([pscustomobject]@{ Label=$NormalLabel; Preview=$null })
-  $script:Shown += $null
+  $q = $Search.Text.Trim()
+  if (-not $q) {
+    $label = if (Test-Path $BaselinePath) { $NormalLabel } else { "Normal (apply a theme first to record it)" }
+    [void]$ThemeList.Items.Add([pscustomobject]@{ Label=$label; Preview=$null; CardBg='#20212e'; CardFg='#c0caf5' })
+    $script:Shown += $null
+  }
   foreach ($t in $Themes) {
-    $preview = Join-Path $Root "wallpapers\$($t.name)\omarchy.png"
-    if (-not (Test-Path $preview)) { $preview = (Get-ChildItem (Join-Path $Root "wallpapers\$($t.name)") -File -ErrorAction SilentlyContinue | Select-Object -First 1 -ExpandProperty FullName) }
-    [void]$ThemeList.Items.Add([pscustomobject]@{ Label=$t.displayName; Preview=$preview })
+    if ($q -and "$($t.displayName) $($t.name)" -notlike "*$q*") { continue }
+    # Omarchy's preview.png, else the theme's first background
+    $preview = Join-Path $ThemesDir "$($t.name)\preview.png"
+    if (-not (Test-Path $preview)) { $preview = Join-Path $ThemesDir "$($t.name)\backgrounds\omarchy.png" }
+    if (-not (Test-Path $preview)) { $preview = (Get-ChildItem (Join-Path $ThemesDir "$($t.name)\backgrounds") -File -ErrorAction SilentlyContinue | Sort-Object Name | Select-Object -First 1 -ExpandProperty FullName) }
+    [void]$ThemeList.Items.Add([pscustomobject]@{ Label=$t.displayName; Preview=(Get-Thumb $preview); CardBg=$t.background; CardFg=$t.foregroundBright })
     $script:Shown += $t
   }
-  if ($ThemeList.Items.Count -gt 0) { $ThemeList.SelectedIndex = 1 }
+  if ($ThemeList.Items.Count -gt 0) { $ThemeList.SelectedIndex = [Math]::Min($(if ($q) { 0 } else { 1 }), $ThemeList.Items.Count - 1) }
 }
 
 function Get-Wallpapers($t) {
   $files = @()
   if ($t) {
-    $td = Join-Path $Root "wallpapers\$($t.name)"
+    $td = Join-Path $ThemesDir "$($t.name)\backgrounds"
     if (Test-Path $td) { $files += Get-ChildItem $td -File | Sort-Object Name | ForEach-Object { $_.FullName } }
   }
   $pic = Join-Path ([Environment]::GetFolderPath('MyPictures')) "Wallpapers"
   if (Test-Path $pic) {
     $files += Get-ChildItem $pic -File | Where-Object { $_.Extension -match '(?i)\.(png|jpe?g|bmp)' } | Sort-Object Name | ForEach-Object { $_.FullName }
-    $more = Join-Path $pic "More wallpapers"
-    if (Test-Path $more) { $files += Get-ChildItem $more -File | Where-Object { $_.Extension -match '(?i)\.(png|jpe?g|bmp)' } | Sort-Object Name | ForEach-Object { $_.FullName } }
   }
   return $files | Select-Object -Unique
 }
@@ -206,8 +214,9 @@ foreach ($a in $AppDefs) {
   $cb.Width = 185
   $cb.Background = (New-Object Windows.Media.BrushConverter).ConvertFromString("#20212e")
   $cb.Foreground = (New-Object Windows.Media.BrushConverter).ConvertFromString("#c0caf5")
-  $cb.IsChecked = $a.Found
+  $cb.IsChecked = if ($Prefs.apps) { $Prefs.apps -contains $a.Key } else { $a.Found }
   $cb.Tag = $a.Key
+  if ($a.Note) { $cb.ToolTip = $a.Note }
   [void]$AppPanel.Children.Add($cb)
   $CheckBoxes[$a.Key] = $cb
 }
@@ -221,7 +230,7 @@ function Show-Theme($t) {
   $script:WallPaths += $null
   if (-not $t) {
     $ThemeTitle.Text = "Normal - restore originals"
-    $ThemeSub.Text = "Puts the ticked apps back to how they were before Omarchy (Mountain View Workspace wallpaper included). No theme to preview."
+    $ThemeSub.Text = "Puts the ticked apps back to how they were before Omarchy (your original wallpaper included). No theme to preview."
     $BgVal.Text = "(original)"; $FgVal.Text = "(original)"; $AccentVal.Text = "(original)"; $VsVal.Text = "(original)"
     $Swatches.Children.Clear()
     $TermMock.Background = (Brush "#1a1b26")
@@ -270,7 +279,8 @@ function Show-Theme($t) {
   try {
     $win.Background = Brush $t.background
     $win.Foreground = Brush $t.foregroundBright
-    foreach ($cb in $AppPanel.Children) { $cb.Foreground = $win.Foreground }
+    $win.FindName("AppScroll").Background = Brush $t.backgroundDark
+    foreach ($cb in $AppPanel.Children) { $cb.Foreground = $win.Foreground; $cb.Background = Brush $t.backgroundDark }
     $ThemeList.Background = Brush $t.backgroundDark
     $ThemeList.Foreground = Brush $t.foregroundBright
     $LogBox.Background = Brush $t.backgroundDark
@@ -281,7 +291,7 @@ function Show-Theme($t) {
   # wallpapers for this theme: theme art first, then the user's own pictures
   foreach ($p in Get-Wallpapers $t) {
     $label = Split-Path $p -Leaf
-    if ($p -like "*omarchy-windows*") { $label = "[Omarchy] $label" }
+    if ($p -like "$ThemesDir\*") { $label = "[Omarchy] $label" }
     [void]$WallBox.Items.Add($label)
     $script:WallPaths += $p
   }
@@ -302,6 +312,21 @@ function Selected-Apps {
   return $keys
 }
 
+# per-app outcome from the applier's log: lines that say skipped, need a restart, or need admin
+function Get-ResultSummary {
+  try {
+    $latest = Get-ChildItem (Join-Path $LogDir "*.log") -ErrorAction Stop | Sort-Object LastWriteTime -Descending | Select-Object -First 1
+    $lines = @(Get-Content $latest.FullName | Where-Object { $_ -match '^  \S' })
+    $skipped = @($lines | Where-Object { $_ -match 'skipped|not found|not installed' }).Count
+    $restart = @($lines | Where-Object { $_ -match 'restart|reopen' }).Count
+    $admin = @($lines | Where-Object { $_ -match 'admin' }).Count
+    $failed = @(Get-Content $latest.FullName | Where-Object { $_ -match 'WARNING' }).Count
+    $parts = @("$($lines.Count - $skipped) done"); if ($skipped) { $parts += "$skipped skipped" }
+    if ($restart) { $parts += "$restart need a restart" }; if ($admin) { $parts += "$admin need admin" }; if ($failed) { $parts += "$failed failed" }
+    return " (" + ($parts -join ", ") + "; details below)"
+  } catch { return "" }
+}
+
 function Show-LogTail {
   try {
     $latest = Get-ChildItem (Join-Path $LogDir "*.log") -ErrorAction Stop | Sort-Object LastWriteTime -Descending | Select-Object -First 1
@@ -316,7 +341,7 @@ $Timer = New-Object Windows.Threading.DispatcherTimer
 $Timer.Interval = [TimeSpan]::FromMilliseconds(600)
 $Timer.Add_Tick({
   Show-LogTail
-  if ($script:Proc.HasExited) { $Timer.Stop(); $Status.Text = $script:DoneText }
+  if ($script:Proc.HasExited) { $Timer.Stop(); $Status.Text = $script:DoneText + (Get-ResultSummary) }
 })
 
 function Start-Applier($argList, $busyText, $doneText) {
@@ -335,13 +360,18 @@ function Selected-WallpaperArg {
   $i = $WallBox.SelectedIndex
   if ($i -le 0) { return @('-Wallpaper', 'keep') }
   $p = $script:WallPaths[$i]
-  # quoted: Start-Process joins arguments with spaces, and "Mountain View Workspace.png" would split
+  # quoted: Start-Process joins arguments with spaces, so a path with spaces would split
   if ($p -and (Test-Path $p)) { return @('-Wallpaper', "`"$p`"") }
   return @()
 }
 
 function Apply-Theme($t, [switch]$Restart) {
+  try {
+    New-Item (Split-Path $PrefsPath) -ItemType Directory -Force | Out-Null
+    @{ theme = $(if ($t) { $t.name } else { '' }); apps = @(Selected-Apps) } | ConvertTo-Json | Set-Content $PrefsPath -Encoding UTF8
+  } catch {}
   if (-not $t) {
+    if (-not (Test-Path $BaselinePath)) { $Status.Text = "Nothing to restore yet: the first apply on this PC records your current look."; return }
     $a = @('-Restore'); if ($Restart) { $a += '-RestartApps' }
     Start-Applier $a "Restoring the ticked apps to how they were before Omarchy..." "Originals restored for the ticked apps. Reopen Flow Launcher and Obsidian to see them."
     return
@@ -362,12 +392,40 @@ $BtnUpdate.Add_Click({
     $win.Close()
   } catch { $Status.Text = "Update failed: $_" }
 })
+$BtnInstall.Add_Click({
+  $url = $ThemeUrl.Text.Trim()
+  if (-not $url) { $Status.Text = "Paste the GitHub URL of an Omarchy theme first."; return }
+  $Status.Text = "Installing theme from $url..."
+  $out = & powershell -NoProfile -ExecutionPolicy Bypass -File "$Root\scripts\Install-OmarchyTheme.ps1" -Url $url 2>&1 | Out-String
+  $LogBox.Text = $out
+  if ($LASTEXITCODE -ne 0) { $Status.Text = "Install failed, see the log below."; return }
+  $script:Themes = @(Get-OmarchyThemes $Root)
+  Refresh-List
+  $ThemeUrl.Text = ""
+  $Status.Text = "Theme installed. It's in the list now."
+})
 $BtnClose.Add_Click({ $win.Close() })
 
+$Search.Add_TextChanged({ Refresh-List })
+# keys work while typing in the search box, like Omarchy's picker
+$win.Add_PreviewKeyDown({
+  param($sender, $e)
+  # only from the search box or the theme strip, so the wallpaper list and app toggles keep their own keys
+  if (-not ($Search.IsKeyboardFocused -or $ThemeList.IsKeyboardFocusWithin)) { return }
+  $n = $ThemeList.Items.Count
+  switch ($e.Key) {
+    { $_ -in 'Right', 'Down' } { if ($n) { $ThemeList.SelectedIndex = ($ThemeList.SelectedIndex + 1) % $n; $ThemeList.ScrollIntoView($ThemeList.SelectedItem) }; $e.Handled = $true }
+    { $_ -in 'Left', 'Up' } { if ($n) { $ThemeList.SelectedIndex = ($ThemeList.SelectedIndex - 1 + $n) % $n; $ThemeList.ScrollIntoView($ThemeList.SelectedItem) }; $e.Handled = $true }
+    'Return' { if ($ThemeList.SelectedIndex -ge 0) { Apply-Theme (Get-SelectedTheme) }; $e.Handled = $true }
+    'Escape' { if ($Search.Text) { $Search.Text = '' } else { $win.Close() }; $e.Handled = $true }
+  }
+})
+
 Refresh-List
-$idx = 0
-for ($i = 0; $i -lt $Shown.Count; $i++) { if ($Shown[$i].name -eq "tokyo-night") { $idx = $i } }
+$want = if ($Prefs.theme) { $Prefs.theme } else { 'tokyo-night' }
+$idx = 1
+for ($i = 0; $i -lt $Shown.Count; $i++) { if ($Shown[$i].name -eq $want) { $idx = $i } }
 $ThemeList.SelectedIndex = $idx
 # a hotkey launch can open behind the active window, so bring it to the front once drawn
-$win.Add_ContentRendered({ $win.Topmost = $true; $win.Activate(); $win.Topmost = $false })
+$win.Add_ContentRendered({ $win.Topmost = $true; $win.Activate(); $win.Topmost = $false; [void]$Search.Focus() })
 [void]$win.ShowDialog()

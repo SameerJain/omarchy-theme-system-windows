@@ -1,0 +1,16 @@
+# Sourced by scripts\Set-OmarchyTheme.ps1, which provides $T, $Restore, $O, $B and the helpers.
+# ---------- Flow Launcher ----------
+try {
+  $flPath = "$env:APPDATA\FlowLauncher\Settings\Settings.json"
+  if (Test-Path $flPath) {
+    Backup-File $flPath
+    # a running Flow writes its in-memory settings back over ours, so stop it first (no documents to lose)
+    $flProc = Get-Process Flow.Launcher -ErrorAction SilentlyContinue | Select-Object -First 1
+    $flExe = $null; if ($flProc) { $flExe = $flProc.Path; $flProc | Stop-Process -Force; Start-Sleep -Milliseconds 800 }
+    $fl = Get-Content $flPath -Raw | ConvertFrom-Json
+    $fl.Theme = if ($Restore) { $O.flowLauncherTheme } else { $T.flowLauncher.theme }
+    $fl | ConvertTo-Json -Depth 20 | Set-Content $flPath -Encoding UTF8
+    if ($flExe) { Start-Process $flExe }
+    Write-Host "  Flow Launcher -> $($fl.Theme)" -ForegroundColor Green
+  }
+} catch { Write-Warning "Flow Launcher failed: $_" }
