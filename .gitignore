@@ -1,6 +1,8 @@
 # Runtime output and machine-local backups
 logs/
 dist/
+app/bin/
+app/obj/
 *.bak-omarchy
 *.bak-claude
 
