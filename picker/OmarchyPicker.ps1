@@ -32,7 +32,7 @@ $AppDefs = @(
   @{ Key='wezterm';   Label='WezTerm';     Test={ (Test-Path "$env:USERPROFILE\.config\wezterm") -or (Test-Path "$env:USERPROFILE\.wezterm.lua") } },
   @{ Key='discord';   Label='Discord theme plugin'; Test={ (Test-Path "$env:APPDATA\Vencord") -or (Test-Path "$env:APPDATA\BetterDiscord") } },
   @{ Key='shell';     Label='Shell prompt'; Test={ $true } },
-  @{ Key='obsidian';  Label='Obsidian';    Test={ Test-Path "$env:USERPROFILE\Documents\Software\Obsidian Vault\.obsidian\appearance.json" } },
+  @{ Key='obsidian';  Label='Obsidian';    Test={ Test-Path "$env:APPDATA\obsidian\obsidian.json" } },
   @{ Key='starship';  Label='Starship';    Test={ Test-Path "$env:USERPROFILE\.config\starship.toml" } },
   @{ Key='powertoys'; Label='PowerToys';   Test={ Test-Path "$env:LOCALAPPDATA\Microsoft\PowerToys\settings.json" } },
   @{ Key='yasb';      Label='YASB (staged)'; Test={ Test-Path "$env:USERPROFILE\.config\yasb\styles.css" } },
@@ -72,8 +72,8 @@ foreach ($a in $AppDefs) { try { $a.Found = [bool](& $a.Test) } catch { $a.Found
         </ListBox.ItemsPanel>
         <ListBox.ItemTemplate>
           <DataTemplate>
-            <Border Background="#20212e" CornerRadius="8" Padding="12" Margin="0,0,8,0">
-              <StackPanel Width="150"><Image Source="{Binding Preview}" Height="58" Stretch="UniformToFill"/><TextBlock Text="{Binding Label}" Margin="0,8,0,0" FontWeight="SemiBold" TextWrapping="Wrap"/></StackPanel>
+            <Border Background="{Binding CardBg}" CornerRadius="8" Padding="12" Margin="0,0,8,0">
+              <StackPanel Width="150"><Image Source="{Binding Preview}" Height="58" Stretch="UniformToFill"/><TextBlock Text="{Binding Label}" Foreground="{Binding CardFg}" Margin="0,8,0,0" FontWeight="SemiBold" TextWrapping="Wrap"/></StackPanel>
             </Border>
           </DataTemplate>
         </ListBox.ItemTemplate>
@@ -157,12 +157,12 @@ $NormalLabel = "<< Normal (pre-Omarchy look)"
 function Refresh-List {
   $ThemeList.Items.Clear()
   $script:Shown = @()
-  [void]$ThemeList.Items.Add([pscustomobject]@{ Label=$NormalLabel; Preview=$null })
+  [void]$ThemeList.Items.Add([pscustomobject]@{ Label=$NormalLabel; Preview=$null; CardBg='#20212e'; CardFg='#c0caf5' })
   $script:Shown += $null
   foreach ($t in $Themes) {
     $preview = Join-Path $Root "wallpapers\$($t.name)\omarchy.png"
     if (-not (Test-Path $preview)) { $preview = (Get-ChildItem (Join-Path $Root "wallpapers\$($t.name)") -File -ErrorAction SilentlyContinue | Select-Object -First 1 -ExpandProperty FullName) }
-    [void]$ThemeList.Items.Add([pscustomobject]@{ Label=$t.displayName; Preview=$preview })
+    [void]$ThemeList.Items.Add([pscustomobject]@{ Label=$t.displayName; Preview=$preview; CardBg=$t.background; CardFg=$t.foregroundBright })
     $script:Shown += $t
   }
   if ($ThemeList.Items.Count -gt 0) { $ThemeList.SelectedIndex = 1 }
@@ -177,8 +177,6 @@ function Get-Wallpapers($t) {
   $pic = Join-Path ([Environment]::GetFolderPath('MyPictures')) "Wallpapers"
   if (Test-Path $pic) {
     $files += Get-ChildItem $pic -File | Where-Object { $_.Extension -match '(?i)\.(png|jpe?g|bmp)' } | Sort-Object Name | ForEach-Object { $_.FullName }
-    $more = Join-Path $pic "More wallpapers"
-    if (Test-Path $more) { $files += Get-ChildItem $more -File | Where-Object { $_.Extension -match '(?i)\.(png|jpe?g|bmp)' } | Sort-Object Name | ForEach-Object { $_.FullName } }
   }
   return $files | Select-Object -Unique
 }
@@ -224,7 +222,7 @@ function Show-Theme($t) {
   $script:WallPaths += $null
   if (-not $t) {
     $ThemeTitle.Text = "Normal - restore originals"
-    $ThemeSub.Text = "Puts the ticked apps back to how they were before Omarchy (Mountain View Workspace wallpaper included). No theme to preview."
+    $ThemeSub.Text = "Puts the ticked apps back to how they were before Omarchy (your original wallpaper included). No theme to preview."
     $BgVal.Text = "(original)"; $FgVal.Text = "(original)"; $AccentVal.Text = "(original)"; $VsVal.Text = "(original)"
     $Swatches.Children.Clear()
     $TermMock.Background = (Brush "#1a1b26")
@@ -273,7 +271,7 @@ function Show-Theme($t) {
   try {
     $win.Background = Brush $t.background
     $win.Foreground = Brush $t.foregroundBright
-    foreach ($cb in $AppPanel.Children) { $cb.Foreground = $win.Foreground }
+    foreach ($cb in $AppPanel.Children) { $cb.Foreground = $win.Foreground; $cb.Background = Brush $t.backgroundDark }
     $ThemeList.Background = Brush $t.backgroundDark
     $ThemeList.Foreground = Brush $t.foregroundBright
     $LogBox.Background = Brush $t.backgroundDark
@@ -284,7 +282,7 @@ function Show-Theme($t) {
   # wallpapers for this theme: theme art first, then the user's own pictures
   foreach ($p in Get-Wallpapers $t) {
     $label = Split-Path $p -Leaf
-    if ($p -like "*omarchy-windows*") { $label = "[Omarchy] $label" }
+    if ($p -like "$Root\wallpapers\*") { $label = "[Omarchy] $label" }
     [void]$WallBox.Items.Add($label)
     $script:WallPaths += $p
   }
@@ -338,7 +336,7 @@ function Selected-WallpaperArg {
   $i = $WallBox.SelectedIndex
   if ($i -le 0) { return @('-Wallpaper', 'keep') }
   $p = $script:WallPaths[$i]
-  # quoted: Start-Process joins arguments with spaces, and "Mountain View Workspace.png" would split
+  # quoted: Start-Process joins arguments with spaces, so a path with spaces would split
   if ($p -and (Test-Path $p)) { return @('-Wallpaper', "`"$p`"") }
   return @()
 }

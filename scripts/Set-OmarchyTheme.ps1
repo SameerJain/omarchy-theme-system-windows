@@ -26,10 +26,77 @@ Set-Variable Root, T -Option ReadOnly
 # spaces too: -Apps a,b typed inside PowerShell arrives as "a b"
 $AppSet = @($Apps -split '[,\s]+' | ForEach-Object { $_.Trim().ToLower() } | Where-Object { $_ -ne '' })
 function Use-App($n) { return ($AppSet -contains 'all') -or ($AppSet -contains $n) }
+$baselinePath = Join-Path $Root "factory\baseline.json"
+# VS Code and Cursor settings are JSONC: edit only the theme line so comments and layout survive.
+function Get-JsoncTheme($path) {
+  if ((Test-Path $path) -and ([IO.File]::ReadAllText((Convert-Path $path)) -match '"workbench\.colorTheme"\s*:\s*"([^"]*)"')) { return $Matches[1] }
+  return $null
+}
+function Set-JsoncTheme($path, $name) {
+  $path = Convert-Path $path
+  $raw = [IO.File]::ReadAllText($path)
+  $rx = '"workbench\.colorTheme"\s*:\s*"[^"]*"'
+  if ($null -eq $name) { $raw = $raw -replace ('(?m)^[ \t]*' + $rx + '[ \t]*,?[ \t]*\r?\n'), '' }
+  elseif ($raw -match $rx) { $raw = ([regex]$rx).Replace($raw, { param($m) '"workbench.colorTheme": "' + $name + '"' }, 1) }
+  else {
+    $nl = if ($raw -match "`r`n") { "`r`n" } else { "`n" }
+    $raw = ([regex]'\{').Replace($raw, { param($m) "{$nl  `"workbench.colorTheme`": `"$name`"," }, 1)
+  }
+  [IO.File]::WriteAllText($path, $raw, (New-Object Text.UTF8Encoding $false))
+}
+# Fills an Omarchy upstream template ({{ background }}, {{ color0 }}..{{ color15 }}, ...) from the theme palette.
+function Render-Template($name) {
+  $tpl = [IO.File]::ReadAllText((Join-Path $Root "upstream\_templates\$name"))
+  $map = @{ background = $T.background; foreground = $T.foreground; accent = $T.accent; cursor = $T.cursor
+    selection_background = $T.selectionBackground; selection_foreground = $T.selectionForeground }
+  $ansi = 'black','red','green','yellow','blue','magenta','cyan','white'
+  for ($i = 0; $i -lt 8; $i++) { $map["color$i"] = $T.($ansi[$i]); $map["color$($i + 8)"] = $T.('bright' + $ansi[$i].Substring(0,1).ToUpper() + $ansi[$i].Substring(1)) }
+  return [regex]::Replace($tpl, '\{\{\s*(\w+)\s*\}\}', { param($m) $v = $map[$m.Groups[1].Value]; if ($v) { $v } else { $m.Value } })
+}
+# the first apply on a machine records what -Restore puts back, before anything is changed
+function Get-Reg($k, $n, $d) { try { $v = (Get-ItemProperty $k -Name $n -ErrorAction Stop).$n; if ($null -ne $v) { return $v } } catch {}; return $d }
+function Save-Baseline {
+  $dwm = "HKCU:\SOFTWARE\Microsoft\Windows\DWM"; $per = "HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\Themes\Personalize"
+  $clsid = "HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\CLSID"
+  $bin = "$clsid\{645FF040-5081-101B-9F08-00AA002F954E}\DefaultIcon"
+  $vsTheme = Get-JsoncTheme "$env:APPDATA\Code\User\settings.json"
+  $cuTheme = Get-JsoncTheme "$env:APPDATA\Cursor\User\settings.json"
+  $flTheme = 'Win11Light'
+  try { $flTheme = (Get-Content "$env:APPDATA\FlowLauncher\Settings\Settings.json" -Raw -ErrorAction Stop | ConvertFrom-Json).Theme } catch {}
+  $ptTheme = 'system'
+  try { $v = (Get-Content "$env:LOCALAPPDATA\Microsoft\PowerToys\settings.json" -Raw -ErrorAction Stop | ConvertFrom-Json).theme; if ($v) { $ptTheme = $v } } catch {}
+  $tables = [ordered]@{}
+  for ($i = 0; $i -lt 16; $i++) { $n = "ColorTable{0:D2}" -f $i; $v = Get-Reg "HKCU:\Console" $n $null; if ($null -ne $v) { $tables[$n] = $v } }
+  $base = [ordered]@{
+    observedOriginals = [ordered]@{
+      vscodeTheme = $vsTheme
+      cursorTheme = $cuTheme
+      defaultAccentDword = "0x{0:X8}" -f (Get-Reg $dwm 'AccentColor' (0xFFD47800))
+      appsUseLightTheme = Get-Reg $per 'AppsUseLightTheme' 1
+      systemUsesLightTheme = Get-Reg $per 'SystemUsesLightTheme' 0
+      personalizeColorPrevalence = Get-Reg $per 'ColorPrevalence' 0
+      wallpaperStyle = Get-Reg "HKCU:\Control Panel\Desktop" 'WallpaperStyle' '10'
+      flowLauncherTheme = $flTheme
+      powertoysTheme = $ptTheme
+    }
+    colorizationColor = "0x{0:X8}" -f (Get-Reg $dwm 'ColorizationColor' (0xC40078D4))
+    wallpaper = Get-Reg "HKCU:\Control Panel\Desktop" 'Wallpaper' ''
+    console = [ordered]@{ colorTables = $tables; ScreenColors = Get-Reg "HKCU:\Console" 'ScreenColors' 7; PopupColors = Get-Reg "HKCU:\Console" 'PopupColors' 245 }
+    icons = [ordered]@{
+      thisPC = Get-Reg "$clsid\{20D04FE0-3AEA-1069-A2D8-08002B30309D}\DefaultIcon" '(default)' '%SystemRoot%\System32\imageres.dll,-109'
+      recycleEmpty = Get-Reg $bin 'empty' '%SystemRoot%\System32\imageres.dll,-55'
+      recycleFull = Get-Reg $bin 'full' '%SystemRoot%\System32\imageres.dll,-54'
+    }
+    shellIconsPresent = Test-Path "HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\Shell Icons"
+  }
+  New-Item (Split-Path $baselinePath) -ItemType Directory -Force | Out-Null
+  $base | ConvertTo-Json -Depth 5 | Set-Content $baselinePath -Encoding UTF8
+  Write-Host "  Restore baseline saved -> $baselinePath" -ForegroundColor DarkGray
+}
+if (-not $Restore -and -not (Test-Path $baselinePath)) { try { Save-Baseline } catch { Write-Warning "Could not save a restore baseline: $_" } }
 if ($Restore) {
-  $baselinePath = Join-Path $Root "factory\baseline.json"
   if (-not (Test-Path $baselinePath)) {
-    Write-Error "No local restore baseline was found at $baselinePath. Apply a theme on this machine first, or restore from a baseline backup."
+    Write-Error "No local restore baseline was found at $baselinePath. It is saved on this machine's first apply, so there is nothing recorded to restore yet."
     exit 1
   }
   $B = Get-Content $baselinePath -Raw | ConvertFrom-Json
@@ -136,21 +203,11 @@ try {
   $vsPath = "$env:APPDATA\Code\User\settings.json"
   if (Test-Path $vsPath) {
     Backup-File $vsPath
-    $vsRaw = Get-Content $vsPath -Raw
-    # VS Code uses JSONC (comments + trailing commas) - strip for ConvertFrom-Json
-    $vsRaw = $vsRaw -replace '(?m)^\s*//.*$', ''
-    $vsRaw = $vsRaw -replace '/\*.*?\*/', ''
-    $vsRaw = $vsRaw -replace ',(\s*[}\]])', '$1'
-    $vs = $vsRaw | ConvertFrom-Json
     if ($Restore) {
-      $vs | Add-Member -NotePropertyName "workbench.colorTheme" -NotePropertyValue $O.vscodeTheme -Force
-      $vs.PSObject.Properties.Remove("workbench.colorCustomizations")
-      $vs | ConvertTo-Json -Depth 20 | Set-Content $vsPath -Encoding UTF8
-      Write-Host "  VS Code -> $($O.vscodeTheme), chrome overrides removed" -ForegroundColor Green
+      Set-JsoncTheme $vsPath $O.vscodeTheme
+      Write-Host "  VS Code -> $(if ($O.vscodeTheme) { $O.vscodeTheme } else { 'default theme' })" -ForegroundColor Green
     } else {
-    # Omarchy upstream sets only the theme name and installs its extension.
-    # The extension themes the whole workbench, so no homemade chrome overrides.
-    # try to install theme extension first, so the theme below can switch on this run (Omarchy does the same)
+    # Omarchy upstream sets only the theme name and installs its extension, which themes the whole workbench.
     $ext = $T.vscode.extension
     if ($ext) {
       try {
@@ -161,24 +218,9 @@ try {
       } catch { Write-Host "  VS Code ext install skipped: $_" -ForegroundColor Yellow }
     }
     if (Theme-ExtReady code) {
-      $vs | Add-Member -NotePropertyName "workbench.colorTheme" -NotePropertyValue $T.vscode.colorTheme -Force
+      Set-JsoncTheme $vsPath $T.vscode.colorTheme
+      Write-Host "  VS Code -> $($T.vscode.colorTheme)" -ForegroundColor Green
     }
-    # drop our own legacy chrome block (subset match only - your own keys are kept).
-    # The theme extension now owns the whole workbench, per Omarchy upstream.
-    $legacyVs = @('titleBar.activeBackground','titleBar.activeForeground','titleBar.inactiveBackground','activityBar.background','sideBar.background','editor.background','terminal.background','terminal.foreground','terminal.ansiBlack','terminal.ansiRed','terminal.ansiGreen','terminal.ansiYellow','terminal.ansiBlue','terminal.ansiMagenta','terminal.ansiCyan','terminal.ansiWhite','terminal.ansiBrightBlack','terminal.ansiBrightRed','terminal.ansiBrightGreen','terminal.ansiBrightYellow','terminal.ansiBrightBlue','terminal.ansiBrightMagenta','terminal.ansiBrightCyan','terminal.ansiBrightWhite')
-    $ccProp = $vs.PSObject.Properties['workbench.colorCustomizations']
-    if ($ccProp) {
-      $ccKeys = @($ccProp.Value.PSObject.Properties | ForEach-Object { $_.Name })
-      $foreign = @($ccKeys | Where-Object { $legacyVs -notcontains $_ })
-      if ($ccKeys.Count -gt 0 -and $foreign.Count -eq 0) {
-        $vs.PSObject.Properties.Remove('workbench.colorCustomizations')
-        Write-Host "  VS Code legacy chrome overrides removed (the extension themes it now)" -ForegroundColor Green
-      } elseif ($ccKeys.Count -gt 0) {
-        Write-Host "  VS Code has your own colorCustomizations, kept" -ForegroundColor DarkGray
-      }
-    }
-    $vs | ConvertTo-Json -Depth 20 | Set-Content $vsPath -Encoding UTF8
-    Write-Host "  VS Code -> $($vs.'workbench.colorTheme')" -ForegroundColor Green
     }
   } else { Write-Host "  VS Code settings not found, skipped" -ForegroundColor Yellow }
 } catch { Write-Warning "VS Code failed: $_" }
@@ -324,36 +366,15 @@ try {
   $curPath = "$env:APPDATA\Cursor\User\settings.json"
   if (Test-Path $curPath) {
     Backup-File $curPath
-    $vsRaw = Get-Content $curPath -Raw
-    $vsRaw = $vsRaw -replace '(?m)^\s*//.*$', ''
-    $vsRaw = $vsRaw -replace '/\*.*?\*/', ''
-    $vsRaw = $vsRaw -replace ',(\s*[}\]])', '$1'
-    $cu = $vsRaw | ConvertFrom-Json
     if ($Restore) {
-      # Cursor's own theme from before was never captured, so only our overrides come off
-      $cu.PSObject.Properties.Remove("workbench.colorCustomizations")
-      $cu | ConvertTo-Json -Depth 20 | Set-Content $curPath -Encoding UTF8
-      Write-Host "  Cursor -> chrome overrides removed (color theme left as is)" -ForegroundColor Green
-    } else {
-    # Same as VS Code: theme name only, the extension does the rest.
-    if (Theme-ExtReady cursor) {
-      $cu | Add-Member -NotePropertyName "workbench.colorTheme" -NotePropertyValue $T.vscode.colorTheme -Force
-    }
-    # drop our own legacy chrome block (subset match only - your own keys are kept)
-    $legacyCu = @('titleBar.activeBackground','titleBar.activeForeground','activityBar.background','sideBar.background','editor.background','terminal.background','terminal.foreground')
-    $ccProp2 = $cu.PSObject.Properties['workbench.colorCustomizations']
-    if ($ccProp2) {
-      $ccKeys2 = @($ccProp2.Value.PSObject.Properties | ForEach-Object { $_.Name })
-      $foreign2 = @($ccKeys2 | Where-Object { $legacyCu -notcontains $_ })
-      if ($ccKeys2.Count -gt 0 -and $foreign2.Count -eq 0) {
-        $cu.PSObject.Properties.Remove('workbench.colorCustomizations')
-        Write-Host "  Cursor legacy chrome overrides removed (the extension themes it now)" -ForegroundColor Green
-      } elseif ($ccKeys2.Count -gt 0) {
-        Write-Host "  Cursor has your own colorCustomizations, kept" -ForegroundColor DarkGray
-      }
-    }
-    $cu | ConvertTo-Json -Depth 20 | Set-Content $curPath -Encoding UTF8
-    Write-Host "  Cursor -> $($cu.'workbench.colorTheme')" -ForegroundColor Green
+      if ($O.PSObject.Properties['cursorTheme']) {
+        Set-JsoncTheme $curPath $O.cursorTheme
+        Write-Host "  Cursor -> $(if ($O.cursorTheme) { $O.cursorTheme } else { 'default theme' })" -ForegroundColor Green
+      } else { Write-Host "  Cursor theme was not in this baseline, left as is" -ForegroundColor DarkGray }
+    } elseif (Theme-ExtReady cursor) {
+      # Same as VS Code: theme name only, the extension does the rest.
+      Set-JsoncTheme $curPath $T.vscode.colorTheme
+      Write-Host "  Cursor -> $($T.vscode.colorTheme)" -ForegroundColor Green
     }
   } else { Write-Host "  Cursor settings not found, skipped" -ForegroundColor DarkGray }
 } catch { Write-Warning "Cursor failed: $_" }
@@ -393,10 +414,13 @@ try {
 # >>> Omarchy $($T.displayName) >>>
 try {
   Set-PSReadLineOption -Colors @{ Command = '$($T.blue)'; Parameter = '$($T.cyan)'; String = '$($T.green)'; Operator = '$($T.magenta)'; Variable = '$($T.brightCyan)'; Member = '$($T.foregroundBright)'; Type = '$($T.yellow)'; Number = '$($T.brightYellow)'; Comment = '$($T.white)'; ContinuationPrompt = '$($T.white)'; Emphasis = '$($T.accent)'; Error = '$($T.red)'; Selection = '$($T.selectionBackground)' } -ErrorAction SilentlyContinue
-  function global:prompt {
-    Write-Host ([char]0x276F) -NoNewline -ForegroundColor '$($T.green)'
-    Write-Host (Split-Path -Leaf (Get-Location)) -NoNewline -ForegroundColor '$($T.accent)'
-    return " "
+  # Starship's init sets STARSHIP_SHELL; its prompt wins over this one
+  if (-not `$env:STARSHIP_SHELL) {
+    # truecolor escapes: Write-Host -ForegroundColor only takes the 16 console color names
+    function global:prompt {
+      `$e = [char]27
+      "`$e[38;2;$(HexToRgb $T.green)m$([char]0x276F)`$e[38;2;$(HexToRgb $T.accent)m`$(Split-Path -Leaf (Get-Location))`$e[0m "
+    }
   }
 } catch {}
 # <<< Omarchy $($T.displayName) <<<
@@ -438,7 +462,7 @@ try {
     for ($i = 0; $i -lt 20 -and (Get-Process Obsidian -ErrorAction SilentlyContinue); $i++) { Start-Sleep -Milliseconds 500 }
     Get-Process Obsidian -ErrorAction SilentlyContinue | Stop-Process -Force
   }
-  $vaults = @("$env:USERPROFILE\Documents\Software\Obsidian Vault")
+  $vaults = @()
   try {
     $oj = Get-Content "$env:APPDATA\obsidian\obsidian.json" -Raw | ConvertFrom-Json
     foreach ($v in $oj.vaults.PSObject.Properties) { $vaults += $v.Value.path }
@@ -448,10 +472,9 @@ try {
     $app = Join-Path $vault ".obsidian\appearance.json"
     $snip = Join-Path $vault ".obsidian\snippets\omarchy-$Theme.css"
     if (Test-Path (Split-Path $app -Parent)) {
-      if (-not (Test-Path $snip) -and -not $Restore) {
-        # snippets were generated into the main vault; copy to any other vault
-        $mainSnip = "$env:USERPROFILE\Documents\Software\Obsidian Vault\.obsidian\snippets\omarchy-$Theme.css"
-        if ((Test-Path $mainSnip) -and ($mainSnip -ne $snip)) { Copy-Item $mainSnip $snip -Force }
+      if (-not $Restore) {
+        New-Item (Split-Path $snip) -ItemType Directory -Force | Out-Null
+        [IO.File]::WriteAllText((Join-Path (Convert-Path (Split-Path $snip)) "omarchy-$Theme.css"), (Render-Template 'obsidian.css.tpl'), (New-Object Text.UTF8Encoding $false))
       }
       if (Test-Path $app) {
         Backup-File $app
