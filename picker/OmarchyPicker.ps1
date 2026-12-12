@@ -12,35 +12,10 @@ $LogDir = Join-Path $Root "logs"
 . (Join-Path $Root "scripts\Theme.ps1")
 $Themes = @(Get-OmarchyThemes $Root)
 
-$AppDefs = @(
-  @{ Key='terminal';  Label='Terminal';    Test={ Test-Path "$env:LOCALAPPDATA\Packages\Microsoft.WindowsTerminal_8wekyb3d8bbwe\LocalState\settings.json" } },
-  @{ Key='vscode';    Label='VS Code';     Test={ Test-Path "$env:APPDATA\Code\User\settings.json" } },
-  @{ Key='cursor';    Label='Cursor';      Test={ Test-Path "$env:APPDATA\Cursor\User\settings.json" } },
-  @{ Key='windows';   Label='Windows+wallpaper'; Test={ $true } },
-  @{ Key='flow';      Label='Flow Launcher'; Test={ Test-Path "$env:APPDATA\FlowLauncher\Settings\Settings.json" } },
-  @{ Key='chrome';    Label='Chrome';      Test={ Test-Path "$env:LOCALAPPDATA\Google\Chrome\User Data\Default\Preferences" } },
-  @{ Key='edge';      Label='Edge';        Test={ Test-Path "$env:LOCALAPPDATA\Microsoft\Edge\User Data\Default\Preferences" } },
-  @{ Key='zen';       Label='Zen Browser'; Test={ Test-Path "$env:APPDATA\zen\profiles.ini" } },
-  @{ Key='firefox';   Label='Firefox';     Test={ Test-Path "$env:APPDATA\Mozilla\Firefox\profiles.ini" } },
-  @{ Key='alacritty'; Label='Alacritty';   Test={ Test-Path "$env:APPDATA\alacritty" } },
-  @{ Key='wezterm';   Label='WezTerm';     Test={ (Test-Path "$env:USERPROFILE\.config\wezterm") -or (Test-Path "$env:USERPROFILE\.wezterm.lua") } },
-  @{ Key='discord';   Label='Discord theme plugin'; Test={ (Test-Path "$env:APPDATA\Vencord") -or (Test-Path "$env:APPDATA\BetterDiscord") } },
-  @{ Key='shell';     Label='Shell prompt'; Test={ $true } },
-  @{ Key='obsidian';  Label='Obsidian';    Test={ Test-Path "$env:APPDATA\obsidian\obsidian.json" } },
-  @{ Key='starship';  Label='Starship';    Test={ Test-Path "$env:USERPROFILE\.config\starship.toml" } },
-  @{ Key='powertoys'; Label='PowerToys';   Test={ Test-Path "$env:LOCALAPPDATA\Microsoft\PowerToys\settings.json" } },
-  @{ Key='yasb';      Label='YASB (staged)'; Test={ Test-Path "$env:USERPROFILE\.config\yasb\styles.css" } },
-  @{ Key='console';   Label='Console colors'; Test={ $true } },
-  @{ Key='icons';     Label='Desktop + folder icons'; Test={ $true } },
-  @{ Key='extras';    Label='lazygit';     Test={ [bool](Get-Command lazygit -ErrorAction SilentlyContinue) } },
-  @{ Key='opencode';  Label='OpenCode';    Test={ [bool](Get-Command opencode -ErrorAction SilentlyContinue) } },
-  @{ Key='btop';      Label='btop';        Test={ [bool](Get-Command btop -ErrorAction SilentlyContinue) } },
-  @{ Key='cli';       Label='CLI (bat/delta/fzf/eza)'; Test={ [bool](Get-Command bat -ErrorAction SilentlyContinue) } },
-  @{ Key='nvim';      Label='Neovim';      Test={ Test-Path "$env:LOCALAPPDATA\nvim\lua\plugins" } },
-  @{ Key='jetbrains'; Label='JetBrains IDEs'; Test={ Test-Path "$env:APPDATA\JetBrains" } },
-  @{ Key='rainmeter'; Label='Rainmeter';   Test={ Test-Path "C:\Program Files\Rainmeter\Rainmeter.exe" } },
-  @{ Key='omarchywm'; Label='Tiling WM + bar'; Test={ Test-Path "$env:USERPROFILE\.glzr\zebar\omarchy" } }
-)
+# integrations\apps.json lists every app in apply order; detect is a PowerShell expression
+$AppDefs = @(Get-Content (Join-Path $Root "integrations\apps.json") -Raw | ConvertFrom-Json | ForEach-Object {
+  @{ Key = $_.key; Label = $_.label; Note = $_.note; Test = [scriptblock]::Create($_.detect) }
+})
 foreach ($a in $AppDefs) { try { $a.Found = [bool](& $a.Test) } catch { $a.Found = $false } }
 
 [xml]$xaml = @"
@@ -213,6 +188,7 @@ foreach ($a in $AppDefs) {
   $cb.Foreground = (New-Object Windows.Media.BrushConverter).ConvertFromString("#c0caf5")
   $cb.IsChecked = $a.Found
   $cb.Tag = $a.Key
+  if ($a.Note) { $cb.ToolTip = $a.Note }
   [void]$AppPanel.Children.Add($cb)
   $CheckBoxes[$a.Key] = $cb
 }
