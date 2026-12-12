@@ -1,0 +1,16 @@
+# Runtime output and machine-local backups
+logs/
+*.bak-omarchy
+*.bak-claude
+
+# Per-user state captured by the local machine
+factory/baseline.json
+factory/original.theme
+factory/pre-2026-12-10/
+HANDOFF.md
+vendor/omarchy-wm/
+
+# Windows and editor noise
+Thumbs.db
+Desktop.ini
+.DS_Store

@@ -1,0 +1,51 @@
+﻿{
+    "background":  "#1a1b26",
+    "backgroundDark":  "#13141c",
+    "foreground":  "#a9b1d6",
+    "foregroundBright":  "#c0caf5",
+    "accent":  "#7aa2f7",
+    "selectionForeground":  "#c0caf5",
+    "red":  "#f7768e",
+    "green":  "#9ece6a",
+    "yellow":  "#e0af68",
+    "blue":  "#7aa2f7",
+    "magenta":  "#ad8ee6",
+    "cyan":  "#449dab",
+    "brightRed":  "#ff7a93",
+    "brightGreen":  "#b9f27c",
+    "brightYellow":  "#ff9e64",
+    "brightBlue":  "#7da6ff",
+    "brightMagenta":  "#bb9af7",
+    "brightCyan":  "#0db9d7",
+    "extra":  {
+                  "border":  "#292e42",
+                  "gutter":  "#414868",
+                  "orange":  "#eb927b",
+                  "purple":  "#ad8ee6",
+                  "teal":  "#449dab"
+              },
+    "name":  "tokyo-night",
+    "displayName":  "Tokyo Night",
+    "source":  "Omarchy (omacom/omarchy/themes/tokyo-night/colors.toml)",
+    "windows":  {
+                    "personalizeAppsLight":  0,
+                    "personalizeSystemLight":  0,
+                    "colorPrevalence":  1
+                },
+    "vscode":  {
+                   "extension":  "enkia.tokyo-night",
+                   "colorTheme":  "Tokyo Night"
+               },
+    "windowsTerminal":  {
+                            "schemeName":  "Omarchy Tokyo Night"
+                        },
+    "flowLauncher":  {
+                         "theme":  "Win11Dark"
+                     },
+    "cursor":  "#c0caf5",
+    "selectionBackground":  "#7aa2f7",
+    "black":  "#32344a",
+    "white":  "#787c99",
+    "brightBlack":  "#444b6a",
+    "brightWhite":  "#acb0d0"
+}

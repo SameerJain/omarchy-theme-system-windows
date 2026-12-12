@@ -1,0 +1,349 @@
+# Omarchy for Windows - graphical theme picker v2 (WPF, no dependencies)
+# Features: live self-theming, search, per-app toggles with install detection,
+# terminal/editor/browser preview, apply log.
+Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase
+
+$Root = Split-Path -Parent (Split-Path -Parent $PSCommandPath)
+if (-not $Root -or $Root -eq "") { throw "Could not resolve the Omarchy project folder from the picker path." }
+$ThemesDir = Join-Path $Root "themes"
+$ApplyScript = Join-Path $Root "scripts\Set-OmarchyTheme.ps1"
+$LogDir = Join-Path $Root "logs"
+
+$ThemeFiles = Get-ChildItem (Join-Path $ThemesDir "*.json") | Sort-Object Name
+$Themes = @()
+foreach ($f in $ThemeFiles) {
+  try {
+    $j = Get-Content $f.FullName -Raw | ConvertFrom-Json
+    if ($j) { $Themes += $j }
+  } catch {}
+}
+
+$AppDefs = @(
+  @{ Key='terminal';  Label='Terminal';    Test={ Test-Path "$env:LOCALAPPDATA\Packages\Microsoft.WindowsTerminal_8wekyb3d8bbwe\LocalState\settings.json" } },
+  @{ Key='vscode';    Label='VS Code';     Test={ Test-Path "$env:APPDATA\Code\User\settings.json" } },
+  @{ Key='cursor';    Label='Cursor';      Test={ Test-Path "$env:APPDATA\Cursor\User\settings.json" } },
+  @{ Key='windows';   Label='Windows+wallpaper'; Test={ $true } },
+  @{ Key='flow';      Label='Flow Launcher'; Test={ Test-Path "$env:APPDATA\FlowLauncher\Settings\Settings.json" } },
+  @{ Key='chrome';    Label='Chrome';      Test={ Test-Path "$env:LOCALAPPDATA\Google\Chrome\User Data\Default\Preferences" } },
+  @{ Key='edge';      Label='Edge';        Test={ Test-Path "$env:LOCALAPPDATA\Microsoft\Edge\User Data\Default\Preferences" } },
+  @{ Key='shell';     Label='Shell prompt'; Test={ $true } },
+  @{ Key='obsidian';  Label='Obsidian';    Test={ Test-Path "$env:USERPROFILE\Documents\Software\Obsidian Vault\.obsidian\appearance.json" } },
+  @{ Key='starship';  Label='Starship';    Test={ Test-Path "$env:USERPROFILE\.config\starship.toml" } },
+  @{ Key='powertoys'; Label='PowerToys';   Test={ Test-Path "$env:LOCALAPPDATA\Microsoft\PowerToys\settings.json" } },
+  @{ Key='yasb';      Label='YASB (staged)'; Test={ Test-Path "$env:USERPROFILE\.config\yasb\styles.css" } },
+  @{ Key='console';   Label='Console colors'; Test={ $true } },
+  @{ Key='icons';     Label='Desktop + folder icons'; Test={ $true } },
+  @{ Key='extras';    Label='lazygit';     Test={ [bool](Get-Command lazygit -ErrorAction SilentlyContinue) } },
+  @{ Key='opencode';  Label='OpenCode';    Test={ [bool](Get-Command opencode -ErrorAction SilentlyContinue) } },
+  @{ Key='btop';      Label='btop';        Test={ [bool](Get-Command btop -ErrorAction SilentlyContinue) } },
+  @{ Key='cli';       Label='CLI (bat/delta/fzf/eza)'; Test={ [bool](Get-Command bat -ErrorAction SilentlyContinue) } },
+  @{ Key='nvim';      Label='Neovim';      Test={ Test-Path "$env:LOCALAPPDATA\nvim\init.lua" } },
+  @{ Key='jetbrains'; Label='JetBrains IDEs'; Test={ Test-Path "$env:APPDATA\JetBrains" } },
+  @{ Key='rainmeter'; Label='Rainmeter';   Test={ Test-Path "C:\Program Files\Rainmeter\Rainmeter.exe" } },
+  @{ Key='omarchywm'; Label='Tiling WM + bar'; Test={ Test-Path "$env:USERPROFILE\.glzr\zebar\omarchy" } }
+)
+foreach ($a in $AppDefs) { try { $a.Found = [bool](& $a.Test) } catch { $a.Found = $false } }
+
+[xml]$xaml = @"
+<Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Omarchy for Windows" Width="920" Height="680"
+        Background="#1a1b26" Foreground="#c0caf5" WindowStartupLocation="CenterScreen">
+  <Grid Margin="16">
+    <Grid.RowDefinitions>
+      <RowDefinition Height="Auto"/>
+      <RowDefinition Height="*"/>
+      <RowDefinition Height="Auto"/>
+    </Grid.RowDefinitions>
+    <StackPanel Grid.Row="0" Orientation="Vertical" Margin="0,0,0,12">
+      <TextBlock Text="Omarchy for Windows" FontSize="22" FontWeight="Bold"/>
+      <TextBlock Text="24 themes. Tick the apps to theme, Apply, done. Chrome/Edge toolbar colors ask Windows for admin once when they change." FontSize="12" Foreground="#787c99" TextWrapping="Wrap"/>
+      <TextBox x:Name="SearchBox" Margin="0,8,0,0" Height="28" Background="#16161e" Foreground="#c0caf5" BorderBrush="#292e42" FontSize="13"/>
+    </StackPanel>
+    <Grid Grid.Row="1">
+      <Grid.ColumnDefinitions>
+        <ColumnDefinition Width="230"/>
+        <ColumnDefinition Width="*"/>
+      </Grid.ColumnDefinitions>
+      <ListBox x:Name="ThemeList" Grid.Column="0" Background="#16161e" Foreground="#c0caf5" BorderBrush="#292e42" FontSize="14"/>
+      <ScrollViewer Grid.Column="1" Margin="16,0,0,0" VerticalScrollBarVisibility="Auto">
+      <StackPanel Orientation="Vertical">
+        <TextBlock x:Name="ThemeTitle" Text="Tokyo Night" FontSize="20" FontWeight="Bold"/>
+        <TextBlock x:Name="ThemeSub" Text="" FontSize="11" Foreground="#787c99" Margin="0,0,0,10" TextWrapping="Wrap"/>
+        <WrapPanel x:Name="Swatches" Orientation="Horizontal"/>
+        <Border x:Name="TermMock" Margin="0,10,0,0" CornerRadius="8" BorderThickness="1" Padding="10" Background="#1a1b26" BorderBrush="#292e42">
+          <StackPanel Orientation="Vertical">
+            <TextBlock x:Name="TermLine1" FontFamily="Consolas" FontSize="13"/>
+            <TextBlock x:Name="TermLine2" FontFamily="Consolas" FontSize="13"/>
+          </StackPanel>
+        </Border>
+        <Grid Margin="0,10,0,0">
+          <Grid.ColumnDefinitions><ColumnDefinition Width="110"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+          <Grid.RowDefinitions><RowDefinition/><RowDefinition/><RowDefinition/><RowDefinition/></Grid.RowDefinitions>
+          <TextBlock Text="Background" Foreground="#787c99" Grid.Row="0" Grid.Column="0" Margin="0,2"/>
+          <TextBlock x:Name="BgVal" Text="" Grid.Row="0" Grid.Column="1" Margin="0,2"/>
+          <TextBlock Text="Foreground" Foreground="#787c99" Grid.Row="1" Grid.Column="0" Margin="0,2"/>
+          <TextBlock x:Name="FgVal" Text="" Grid.Row="1" Grid.Column="1" Margin="0,2"/>
+          <TextBlock Text="Accent" Foreground="#787c99" Grid.Row="2" Grid.Column="0" Margin="0,2"/>
+          <TextBlock x:Name="AccentVal" Text="" Grid.Row="2" Grid.Column="1" Margin="0,2"/>
+          <TextBlock Text="VS Code" Foreground="#787c99" Grid.Row="3" Grid.Column="0" Margin="0,2"/>
+          <TextBlock x:Name="VsVal" Text="" Grid.Row="3" Grid.Column="1" Margin="0,2"/>
+        </Grid>
+        <TextBlock Text="Wallpaper" Foreground="#787c99" Margin="0,10,0,4" FontWeight="Bold"/>
+        <ComboBox x:Name="WallBox"/>
+        <Image x:Name="WallPreview" Margin="0,8,0,0" MaxHeight="180" Stretch="Uniform"/>
+        <TextBlock Text="Apps to theme" Foreground="#787c99" Margin="0,10,0,4" FontWeight="Bold"/>
+        <WrapPanel x:Name="AppPanel" Orientation="Horizontal"/>
+        <TextBlock x:Name="Status" Text="Select a theme, tick apps, Apply." Foreground="#7aa2f7" Margin="0,10,0,0" TextWrapping="Wrap"/>
+        <TextBox x:Name="LogBox" Height="110" Margin="0,8,0,0" FontFamily="Consolas" FontSize="11" Background="#16161e" Foreground="#787c99" BorderBrush="#292e42" IsReadOnly="True" VerticalScrollBarVisibility="Auto" TextWrapping="Wrap"/>
+      </StackPanel>
+      </ScrollViewer>
+    </Grid>
+    <StackPanel Grid.Row="2" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,14,0,0">
+      <Button x:Name="BtnApply" Content="Apply" Width="80" Height="32" Margin="0,0,8,0" Background="#7aa2f7" Foreground="#1a1b26" FontWeight="Bold"/>
+      <Button x:Name="BtnRestart" Content="Apply + Restart apps" Width="150" Height="32" Margin="0,0,8,0" Background="#bb9af7" Foreground="#1a1b26" FontWeight="Bold"/>
+      <Button x:Name="BtnClose" Content="Close" Width="80" Height="32" Background="#16161e" Foreground="#c0caf5" BorderBrush="#292e42"/>
+    </StackPanel>
+  </Grid>
+</Window>
+"@
+
+$reader = New-Object System.Xml.XmlNodeReader $xaml
+$win = [Windows.Markup.XamlReader]::Load($reader)
+
+$SearchBox = $win.FindName("SearchBox")
+$ThemeList = $win.FindName("ThemeList")
+$ThemeTitle = $win.FindName("ThemeTitle")
+$ThemeSub = $win.FindName("ThemeSub")
+$Swatches = $win.FindName("Swatches")
+$TermMock = $win.FindName("TermMock")
+$TermLine1 = $win.FindName("TermLine1")
+$TermLine2 = $win.FindName("TermLine2")
+$BgVal = $win.FindName("BgVal")
+$FgVal = $win.FindName("FgVal")
+$AccentVal = $win.FindName("AccentVal")
+$VsVal = $win.FindName("VsVal")
+$WallBox = $win.FindName("WallBox")
+$WallPreview = $win.FindName("WallPreview")
+$AppPanel = $win.FindName("AppPanel")
+$Status = $win.FindName("Status")
+$LogBox = $win.FindName("LogBox")
+$BtnApply = $win.FindName("BtnApply")
+$BtnRestart = $win.FindName("BtnRestart")
+$BtnClose = $win.FindName("BtnClose")
+
+$Shown = @()
+$NormalLabel = "<< Normal (pre-Omarchy look)"
+function Refresh-List($filter) {
+  $ThemeList.Items.Clear()
+  $script:Shown = @()
+  [void]$ThemeList.Items.Add($NormalLabel)
+  $script:Shown += $null
+  foreach ($t in $Themes) {
+    if ($filter -and $t.displayName -notlike "*$filter*" -and $t.name -notlike "*$filter*") { continue }
+    [void]$ThemeList.Items.Add($t.displayName)
+    $script:Shown += $t
+  }
+  if ($ThemeList.Items.Count -gt 0) { $ThemeList.SelectedIndex = 1 }
+}
+
+function Get-Wallpapers($t) {
+  $files = @()
+  if ($t) {
+    $td = Join-Path $Root "wallpapers\$($t.name)"
+    if (Test-Path $td) { $files += Get-ChildItem $td -File | Sort-Object Name | ForEach-Object { $_.FullName } }
+  }
+  $pic = Join-Path ([Environment]::GetFolderPath('MyPictures')) "Wallpapers"
+  if (Test-Path $pic) {
+    $files += Get-ChildItem $pic -File | Where-Object { $_.Extension -match '(?i)\.(png|jpe?g|bmp)' } | Sort-Object Name | ForEach-Object { $_.FullName }
+    $more = Join-Path $pic "More wallpapers"
+    if (Test-Path $more) { $files += Get-ChildItem $more -File | Where-Object { $_.Extension -match '(?i)\.(png|jpe?g|bmp)' } | Sort-Object Name | ForEach-Object { $_.FullName } }
+  }
+  return $files | Select-Object -Unique
+}
+
+function Show-WallPreview($path) {
+  try {
+    if ($path -and (Test-Path $path)) {
+      $bmp = New-Object Windows.Media.Imaging.BitmapImage
+      $bmp.BeginInit()
+      $bmp.UriSource = (New-Object System.Uri $path)
+      $bmp.DecodePixelWidth = 400
+      $bmp.CacheOption = [Windows.Media.Imaging.BitmapCacheOption]::OnLoad
+      $bmp.EndInit()
+      $WallPreview.Source = $bmp
+    } else { $WallPreview.Source = $null }
+  } catch { $WallPreview.Source = $null }
+}
+
+$script:WallPaths = @()
+
+$CheckBoxes = @{}
+foreach ($a in $AppDefs) {
+  $cb = New-Object Windows.Controls.CheckBox
+  $mark = if ($a.Found) { "[found]" } else { "[missing]" }
+  $cb.Content = "$($a.Label) $mark"
+  $cb.Margin = "0,0,14,6"
+  $cb.Foreground = (New-Object Windows.Media.BrushConverter).ConvertFromString("#c0caf5")
+  $cb.IsChecked = $a.Found
+  $cb.Tag = $a.Key
+  [void]$AppPanel.Children.Add($cb)
+  $CheckBoxes[$a.Key] = $cb
+}
+
+function Brush($hex) { try { return (New-Object Windows.Media.BrushConverter).ConvertFromString($hex) } catch { return $null } }
+
+function Show-Theme($t) {
+  $WallBox.Items.Clear()
+  $script:WallPaths = @()
+  [void]$WallBox.Items.Add("Keep my wallpaper")
+  $script:WallPaths += $null
+  if (-not $t) {
+    $ThemeTitle.Text = "Normal - restore originals"
+    $ThemeSub.Text = "Puts the ticked apps back to how they were before Omarchy (Mountain View Workspace wallpaper included). No theme to preview."
+    $BgVal.Text = "(original)"; $FgVal.Text = "(original)"; $AccentVal.Text = "(original)"; $VsVal.Text = "(original)"
+    $Swatches.Children.Clear()
+    $TermMock.Background = (Brush "#1a1b26")
+    $TermLine1.Inlines.Clear(); $TermLine2.Inlines.Clear()
+    $r = New-Object Windows.Documents.Run("Applies -Restore to the ticked apps.")
+    $r.Foreground = Brush "#c0caf5"; $TermLine1.Inlines.Add($r)
+    $WallBox.SelectedIndex = 0
+    Show-WallPreview $null
+    return
+  }
+  $ThemeTitle.Text = $t.displayName
+  $ThemeSub.Text = "$($t.name)  |  $($t.source)"
+  $BgVal.Text = $t.background
+  $FgVal.Text = "$($t.foreground) / $($t.foregroundBright)"
+  $AccentVal.Text = $t.accent
+  if ($t.vscode.colorTheme) { $VsVal.Text = $t.vscode.colorTheme } else { $VsVal.Text = "(keeps current + chrome match)" }
+  $Swatches.Children.Clear()
+  $cols = @($t.background, $t.black, $t.red, $t.green, $t.yellow, $t.blue, $t.magenta, $t.cyan, $t.white, $t.brightBlack, $t.brightRed, $t.brightGreen, $t.brightYellow, $t.brightBlue, $t.brightMagenta, $t.brightCyan, $t.accent, $t.foregroundBright)
+  foreach ($c in $cols) {
+    if (-not $c) { continue }
+    $b = New-Object Windows.Controls.Border
+    $b.Width = 40; $b.Height = 28; $b.Margin = "0,0,6,6"
+    $b.CornerRadius = "6"
+    $b.BorderBrush = (Brush "#292e42"); $b.BorderThickness = "1"
+    $bg = Brush $c; if ($bg) { $b.Background = $bg }
+    $b.ToolTip = $c
+    [void]$Swatches.Children.Add($b)
+  }
+  # terminal mock: prompt + git line
+  $TermMock.Background = Brush $t.background
+  $TermMock.BorderBrush = Brush $t.extra.border
+  $TermLine1.Inlines.Clear()
+  $r = New-Object Windows.Documents.Run("~ ")
+  $r.Foreground = Brush $t.white; $TermLine1.Inlines.Add($r)
+  $r = New-Object Windows.Documents.Run("omarchy ")
+  $r.Foreground = Brush $t.accent; $r.FontWeight = "Bold"; $TermLine1.Inlines.Add($r)
+  $r = New-Object Windows.Documents.Run("on ")
+  $r.Foreground = Brush $t.white; $TermLine1.Inlines.Add($r)
+  $r = New-Object Windows.Documents.Run("main")
+  $r.Foreground = Brush $t.brightMagenta; $TermLine1.Inlines.Add($r)
+  $TermLine2.Inlines.Clear()
+  # char code, not the literal: PS 5.1 reads this BOM-less file as ANSI
+  $r = New-Object Windows.Documents.Run("$([char]0x276F) nw --theme $($t.name)")
+  $r.Foreground = Brush $t.green; $TermLine2.Inlines.Add($r)
+  # self-theme the picker chrome to the selection
+  try {
+    $win.Background = Brush $t.background
+    $win.Foreground = Brush $t.foregroundBright
+    foreach ($cb in $AppPanel.Children) { $cb.Foreground = $win.Foreground }
+    $ThemeList.Background = Brush $t.backgroundDark
+    $ThemeList.Foreground = Brush $t.foregroundBright
+    $SearchBox.Background = Brush $t.backgroundDark
+    $SearchBox.Foreground = Brush $t.foregroundBright
+    $LogBox.Background = Brush $t.backgroundDark
+    $BtnApply.Background = Brush $t.accent
+    $BtnApply.Foreground = Brush $t.background
+    $Status.Foreground = Brush $t.accent
+  } catch {}
+  # wallpapers for this theme: theme art first, then the user's own pictures
+  foreach ($p in Get-Wallpapers $t) {
+    $label = Split-Path $p -Leaf
+    if ($p -like "*omarchy-windows*") { $label = "[Omarchy] $label" }
+    [void]$WallBox.Items.Add($label)
+    $script:WallPaths += $p
+  }
+  # themes without Omarchy art default to keeping the current wallpaper
+  if ($script:WallPaths.Count -gt 1 -and $script:WallPaths[1] -like "$Root\*") { $WallBox.SelectedIndex = 1 } else { $WallBox.SelectedIndex = 0 }
+  Show-WallPreview $script:WallPaths[$WallBox.SelectedIndex]
+}
+
+function Get-SelectedTheme {
+  $i = $ThemeList.SelectedIndex
+  if ($i -lt 0 -or $i -ge $Shown.Count) { return $Shown | Where-Object { $_.name -eq "tokyo-night" } | Select-Object -First 1 }
+  return $Shown[$i]
+}
+
+function Selected-Apps {
+  $keys = @()
+  foreach ($k in $CheckBoxes.Keys) { if ($CheckBoxes[$k].IsChecked) { $keys += $k } }
+  return $keys
+}
+
+function Show-LogTail {
+  try {
+    $latest = Get-ChildItem (Join-Path $LogDir "*.log") -ErrorAction Stop | Sort-Object LastWriteTime -Descending | Select-Object -First 1
+    if ($latest) { $LogBox.Text = (Get-Content $latest.FullName -Tail 30) -join "`r`n"; $LogBox.ScrollToEnd() }
+  } catch {}
+}
+
+# The applier runs as its own hidden process and a timer follows its log,
+# so the window stays responsive instead of freezing until it finishes.
+$Proc = $null
+$Timer = New-Object Windows.Threading.DispatcherTimer
+$Timer.Interval = [TimeSpan]::FromMilliseconds(600)
+$Timer.Add_Tick({
+  Show-LogTail
+  if ($script:Proc.HasExited) { $Timer.Stop(); $Status.Text = $script:DoneText }
+})
+
+function Start-Applier($argList, $busyText, $doneText) {
+  if ($script:Proc -and -not $script:Proc.HasExited) { $Status.Text = "Still working on the last one, one moment..."; return }
+  $keys = Selected-Apps
+  if ($keys.Count -eq 0) { $Status.Text = "Tick at least one app first."; return }
+  $Status.Text = $busyText
+  $script:DoneText = $doneText
+  try {
+    $script:Proc = Start-Process powershell -WindowStyle Hidden -PassThru -ArgumentList (@('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$ApplyScript`"", '-Apps', ($keys -join ',')) + $argList)
+    $Timer.Start()
+  } catch { $Status.Text = "Failed to start: $_" }
+}
+
+function Selected-WallpaperArg {
+  $i = $WallBox.SelectedIndex
+  if ($i -le 0) { return @('-Wallpaper', 'keep') }
+  $p = $script:WallPaths[$i]
+  # quoted: Start-Process joins arguments with spaces, and "Mountain View Workspace.png" would split
+  if ($p -and (Test-Path $p)) { return @('-Wallpaper', "`"$p`"") }
+  return @()
+}
+
+function Apply-Theme($t, [switch]$Restart) {
+  if (-not $t) {
+    $a = @('-Restore'); if ($Restart) { $a += '-RestartApps' }
+    Start-Applier $a "Restoring the ticked apps to how they were before Omarchy..." "Originals restored for the ticked apps. Reopen Flow Launcher and Obsidian to see them."
+    return
+  }
+  $a = @('-Theme', $t.name) + (Selected-WallpaperArg)
+  if ($Restart) { $a += '-RestartApps' }
+  Start-Applier $a "Applying $($t.displayName)..." "$($t.displayName) applied. Terminal: open a new tab. Browsers: reopen after closing."
+}
+
+$ThemeList.Add_SelectionChanged({ Show-Theme (Get-SelectedTheme) })
+$WallBox.Add_SelectionChanged({ Show-WallPreview $script:WallPaths[$WallBox.SelectedIndex] })
+$SearchBox.Add_TextChanged({ Refresh-List $SearchBox.Text })
+$BtnApply.Add_Click({ Apply-Theme (Get-SelectedTheme) })
+$BtnRestart.Add_Click({ Apply-Theme (Get-SelectedTheme) -Restart })
+$BtnClose.Add_Click({ $win.Close() })
+
+Refresh-List ""
+$idx = 0
+for ($i = 0; $i -lt $Shown.Count; $i++) { if ($Shown[$i].name -eq "tokyo-night") { $idx = $i } }
+$ThemeList.SelectedIndex = $idx
+$SearchBox.Focus() | Out-Null
+# a hotkey launch can open behind the active window, so bring it to the front once drawn
+$win.Add_ContentRendered({ $win.Topmost = $true; $win.Activate(); $win.Topmost = $false })
+[void]$win.ShowDialog()

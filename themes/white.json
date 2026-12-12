@@ -1,0 +1,51 @@
+﻿{
+    "background":  "#ffffff",
+    "backgroundDark":  "#f5f5f5",
+    "foreground":  "#000000",
+    "foregroundBright":  "#000000",
+    "cursor":  "#000000",
+    "accent":  "#6e6e6e",
+    "red":  "#2a2a2a",
+    "green":  "#3a3a3a",
+    "yellow":  "#4a4a4a",
+    "blue":  "#1a1a1a",
+    "magenta":  "#2e2e2e",
+    "cyan":  "#3e3e3e",
+    "brightRed":  "#2a2a2a",
+    "brightGreen":  "#3a3a3a",
+    "brightYellow":  "#4a4a4a",
+    "brightBlue":  "#1a1a1a",
+    "brightMagenta":  "#2e2e2e",
+    "brightCyan":  "#3e3e3e",
+    "brightWhite":  "#000000",
+    "extra":  {
+                  "border":  "#c0c0c0",
+                  "gutter":  "#808080",
+                  "orange":  null,
+                  "purple":  "#2e2e2e",
+                  "teal":  "#3e3e3e"
+              },
+    "name":  "white",
+    "displayName":  "White",
+    "source":  "Omarchy (omacom/omarchy/themes/white/colors.toml)",
+    "windows":  {
+                    "personalizeAppsLight":  1,
+                    "personalizeSystemLight":  1,
+                    "colorPrevalence":  0
+                },
+    "vscode":  {
+                   "extension":  "Bjarne.white-theme",
+                   "colorTheme":  "White"
+               },
+    "windowsTerminal":  {
+                            "schemeName":  "Omarchy White"
+                        },
+    "flowLauncher":  {
+                         "theme":  "Win11Light"
+                     },
+    "selectionForeground":  "#ffffff",
+    "selectionBackground":  "#1a1a1a",
+    "black":  "#c0c0c0",
+    "white":  "#000000",
+    "brightBlack":  "#c0c0c0"
+}

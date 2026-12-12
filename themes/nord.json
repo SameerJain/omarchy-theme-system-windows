@@ -1,0 +1,51 @@
+﻿{
+    "background":  "#2e3440",
+    "backgroundDark":  "#222730",
+    "foreground":  "#d8dee9",
+    "foregroundBright":  "#d8dee9",
+    "accent":  "#81a1c1",
+    "selectionForeground":  "#d8dee9",
+    "red":  "#bf616a",
+    "green":  "#a3be8c",
+    "yellow":  "#ebcb8b",
+    "blue":  "#81a1c1",
+    "magenta":  "#b48ead",
+    "cyan":  "#88c0d0",
+    "brightBlack":  "#4c566a",
+    "brightRed":  "#bf616a",
+    "brightGreen":  "#a3be8c",
+    "brightYellow":  "#ebcb8b",
+    "brightBlue":  "#81a1c1",
+    "brightMagenta":  "#b48ead",
+    "brightCyan":  "#8fbcbb",
+    "extra":  {
+                  "border":  "#434c5e",
+                  "gutter":  "#4c566a",
+                  "orange":  "#d5967a",
+                  "purple":  "#b48ead",
+                  "teal":  "#88c0d0"
+              },
+    "name":  "nord",
+    "displayName":  "Nord",
+    "source":  "Omarchy (omacom/omarchy/themes/nord/colors.toml)",
+    "windows":  {
+                    "personalizeAppsLight":  0,
+                    "personalizeSystemLight":  0,
+                    "colorPrevalence":  1
+                },
+    "vscode":  {
+                   "extension":  "arcticicestudio.nord-visual-studio-code",
+                   "colorTheme":  "Nord"
+               },
+    "windowsTerminal":  {
+                            "schemeName":  "Omarchy Nord"
+                        },
+    "flowLauncher":  {
+                         "theme":  "Win11Dark"
+                     },
+    "cursor":  "#d8dee9",
+    "selectionBackground":  "#4c566a",
+    "black":  "#3b4252",
+    "white":  "#e5e9f0",
+    "brightWhite":  "#eceff4"
+}

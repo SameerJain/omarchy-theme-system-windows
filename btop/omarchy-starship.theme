@@ -1,0 +1,74 @@
+# Omarchy Starship for btop - generated from the Omarchy palette
+
+# Main bg
+theme[main_bg]="#1c1c1e"
+
+# Main text color
+theme[main_fg]="#f5f5f7"
+
+# Title color for boxes
+theme[title]="#ffffff"
+
+# Higlight color for keyboard shortcuts
+theme[hi_fg]="#ff9f0a"
+
+# Background color of selected item in processes box
+theme[selected_bg]="#3a3a3c"
+
+# Foreground color of selected item in processes box
+theme[selected_fg]="#ffffff"
+
+# Color of inactive/disabled text
+theme[inactive_fg]="#8e8e93"
+
+# Misc colors for processes box
+theme[proc_misc]="#a6dcef"
+
+# Box outlines
+theme[cpu_box]="#3a3a3c"
+theme[mem_box]="#3a3a3c"
+theme[net_box]="#3a3a3c"
+theme[proc_box]="#3a3a3c"
+
+# Box divider lines
+theme[div_line]="#3a3a3c"
+
+# temp graph colors
+theme[temp_start]="#ff9f0a"
+theme[temp_mid]="#ffc27a"
+theme[temp_end]="#ff5f4a"
+
+# cpu graph colors
+theme[cpu_start]="#ff9f0a"
+theme[cpu_mid]="#ffc27a"
+theme[cpu_end]="#ff5f4a"
+
+# free graph colors
+theme[free_start]="#ff9f0a"
+theme[free_mid]="#ffc27a"
+theme[free_end]="#ff5f4a"
+
+# cached graph colors
+theme[cached_start]="#ff9f0a"
+theme[cached_mid]="#ffc27a"
+theme[cached_end]="#ff5f4a"
+
+# available graph colors
+theme[available_start]="#ff9f0a"
+theme[available_mid]="#ffc27a"
+theme[available_end]="#ff5f4a"
+
+# used graph colors
+theme[used_start]="#ff9f0a"
+theme[used_mid]="#ffc27a"
+theme[used_end]="#ff5f4a"
+
+# download graph colors
+theme[download_start]="#ff9f0a"
+theme[download_mid]="#ffc27a"
+theme[download_end]="#ff5f4a"
+
+# upload graph colors
+theme[upload_start]="#ff9f0a"
+theme[upload_mid]="#ffc27a"
+theme[upload_end]="#ff5f4a"

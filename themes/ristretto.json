@@ -1,0 +1,51 @@
+﻿{
+    "background":  "#2c2525",
+    "backgroundDark":  "#211b1b",
+    "foreground":  "#e6d9db",
+    "foregroundBright":  "#e6d9db",
+    "cursor":  "#c3b7b8",
+    "accent":  "#f38d70",
+    "selectionBackground":  "#403e41",
+    "selectionForeground":  "#e6d9db",
+    "red":  "#fd6883",
+    "green":  "#adda78",
+    "yellow":  "#f9cc6c",
+    "blue":  "#f38d70",
+    "magenta":  "#a8a9eb",
+    "cyan":  "#85dacc",
+    "brightRed":  "#ff8297",
+    "brightGreen":  "#c8e292",
+    "brightYellow":  "#fcd675",
+    "brightBlue":  "#f8a788",
+    "brightMagenta":  "#bebffd",
+    "brightCyan":  "#9bf1e1",
+    "extra":  {
+                  "border":  "#403e41",
+                  "gutter":  "#72696a",
+                  "orange":  "#fb9a77",
+                  "purple":  "#a8a9eb",
+                  "teal":  "#85dacc"
+              },
+    "name":  "ristretto",
+    "displayName":  "Ristretto",
+    "source":  "Omarchy (omacom/omarchy/themes/ristretto/colors.toml)",
+    "windows":  {
+                    "personalizeAppsLight":  0,
+                    "personalizeSystemLight":  0,
+                    "colorPrevalence":  1
+                },
+    "vscode":  {
+                   "extension":  "monokai.theme-monokai-pro-vscode",
+                   "colorTheme":  "Monokai Pro (Filter Ristretto)"
+               },
+    "windowsTerminal":  {
+                            "schemeName":  "Omarchy Ristretto"
+                        },
+    "flowLauncher":  {
+                         "theme":  "Win11Dark"
+                     },
+    "black":  "#72696a",
+    "white":  "#e6d9db",
+    "brightBlack":  "#948a8b",
+    "brightWhite":  "#f1e5e7"
+}

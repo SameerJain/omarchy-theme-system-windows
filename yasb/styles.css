@@ -1,0 +1,22 @@
+/* Omarchy Tokyo Night for YASB - copy to ~/.config/yasb/styles.css */
+:root {
+  --bg: #1a1b26;
+  --bg-dark: #16161e;
+  --fg: #a9b1d6;
+  --fg-bright: #c0caf5;
+  --accent: #7aa2f7;
+  --purple: #bb9af7;
+  --border: #292e42;
+}
+* { font-family: "JetBrainsMono Nerd Font", "Segoe UI", sans-serif; font-size: 12px; }
+.bar { background: var(--bg); border-bottom: 1px solid var(--border); padding: 0 8px; }
+.widget { color: var(--fg); padding: 0 8px; }
+.widget .label { color: var(--fg); }
+.widget .icon { color: var(--accent); }
+.clock .label { color: var(--fg-bright); font-weight: bold; }
+.glazewm-workspaces .ws-btn { color: var(--fg); background: transparent; border: 1px solid transparent; border-radius: 6px; padding: 2px 8px; margin: 2px; }
+.glazewm-workspaces .ws-btn.active_populated, .glazewm-workspaces .ws-btn.active_empty, .glazewm-workspaces .ws-btn.focused_populated, .glazewm-workspaces .ws-btn.focused_empty { color: var(--bg); background: var(--accent); border-color: var(--accent); }
+.glazewm-workspaces .ws-btn.populated { color: var(--fg-bright); border-color: var(--border); }
+.active-window .label { color: var(--fg); }
+.cpu .label, .memory .label, .battery .label { color: var(--fg); }
+.systray { background: var(--bg-dark); border-radius: 6px; }

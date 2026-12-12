@@ -1,0 +1,51 @@
+﻿{
+    "background":  "#eff1f5",
+    "backgroundDark":  "#e3e4e8",
+    "foreground":  "#4c4f69",
+    "foregroundBright":  "#4c4f69",
+    "accent":  "#1e66f5",
+    "red":  "#d20f39",
+    "green":  "#40a02b",
+    "yellow":  "#df8e1d",
+    "blue":  "#1e66f5",
+    "magenta":  "#ea76cb",
+    "cyan":  "#179299",
+    "brightBlack":  "#acb0be",
+    "brightRed":  "#d20f39",
+    "brightGreen":  "#40a02b",
+    "brightYellow":  "#df8e1d",
+    "brightBlue":  "#1e66f5",
+    "brightMagenta":  "#ea76cb",
+    "brightCyan":  "#179299",
+    "extra":  {
+                  "border":  "#ccd0da",
+                  "gutter":  "#acb0be",
+                  "orange":  "#d84e2b",
+                  "purple":  "#ea76cb",
+                  "teal":  "#179299"
+              },
+    "name":  "catppuccin-latte",
+    "displayName":  "Catppuccin Latte",
+    "source":  "Omarchy (omacom/omarchy/themes/catppuccin-latte/colors.toml)",
+    "windows":  {
+                    "personalizeAppsLight":  1,
+                    "personalizeSystemLight":  1,
+                    "colorPrevalence":  0
+                },
+    "vscode":  {
+                   "extension":  "Catppuccin.catppuccin-vsc",
+                   "colorTheme":  "Catppuccin Latte"
+               },
+    "windowsTerminal":  {
+                            "schemeName":  "Omarchy Catppuccin Latte"
+                        },
+    "flowLauncher":  {
+                         "theme":  "Win11Light"
+                     },
+    "cursor":  "#dc8a78",
+    "selectionForeground":  "#eff1f5",
+    "selectionBackground":  "#dc8a78",
+    "black":  "#bcc0cc",
+    "white":  "#5c5f77",
+    "brightWhite":  "#6c6f85"
+}

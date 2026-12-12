@@ -1,0 +1,51 @@
+﻿{
+    "background":  "#0B0C16",
+    "backgroundDark":  "#080910",
+    "foreground":  "#ddf7ff",
+    "foregroundBright":  "#ddf7ff",
+    "accent":  "#82FB9C",
+    "red":  "#50f872",
+    "green":  "#4fe88f",
+    "yellow":  "#50f7d4",
+    "blue":  "#829dd4",
+    "magenta":  "#86a7df",
+    "cyan":  "#7cf8f7",
+    "brightRed":  "#85ff9d",
+    "brightGreen":  "#9cf7c2",
+    "brightYellow":  "#a4ffec",
+    "brightBlue":  "#c4d2ed",
+    "brightMagenta":  "#cddbf4",
+    "brightCyan":  "#d1fffe",
+    "brightWhite":  "#ddf7ff",
+    "extra":  {
+                  "border":  "#1f253a",
+                  "gutter":  "#2d3450",
+                  "orange":  "#50f7a3",
+                  "purple":  "#86a7df",
+                  "teal":  "#7cf8f7"
+              },
+    "name":  "hackerman",
+    "displayName":  "Hackerman",
+    "source":  "Omarchy (omacom/omarchy/themes/hackerman/colors.toml)",
+    "windows":  {
+                    "personalizeAppsLight":  0,
+                    "personalizeSystemLight":  0,
+                    "colorPrevalence":  1
+                },
+    "vscode":  {
+                   "extension":  "Bjarne.hackerman-omarchy",
+                   "colorTheme":  "Hackerman"
+               },
+    "windowsTerminal":  {
+                            "schemeName":  "Omarchy Hackerman"
+                        },
+    "flowLauncher":  {
+                         "theme":  "Win11Dark"
+                     },
+    "cursor":  "#ddf7ff",
+    "selectionForeground":  "#0B0C16",
+    "selectionBackground":  "#ddf7ff",
+    "black":  "#3E4058",
+    "white":  "#85E1FB",
+    "brightBlack":  "#6a6e95"
+}

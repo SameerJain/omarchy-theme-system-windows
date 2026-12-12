@@ -1,0 +1,51 @@
+﻿{
+    "background":  "#1e1e2e",
+    "backgroundDark":  "#161622",
+    "foreground":  "#cdd6f4",
+    "foregroundBright":  "#cdd6f4",
+    "accent":  "#89b4fa",
+    "red":  "#f38ba8",
+    "green":  "#a6e3a1",
+    "yellow":  "#f9e2af",
+    "blue":  "#89b4fa",
+    "magenta":  "#f5c2e7",
+    "cyan":  "#94e2d5",
+    "brightBlack":  "#585b70",
+    "brightRed":  "#f38ba8",
+    "brightGreen":  "#a6e3a1",
+    "brightYellow":  "#f9e2af",
+    "brightBlue":  "#89b4fa",
+    "brightMagenta":  "#f5c2e7",
+    "brightCyan":  "#94e2d5",
+    "extra":  {
+                  "border":  "#45475a",
+                  "gutter":  "#585b70",
+                  "orange":  "#f6b6ab",
+                  "purple":  "#f5c2e7",
+                  "teal":  "#94e2d5"
+              },
+    "name":  "catppuccin",
+    "displayName":  "Catppuccin Mocha",
+    "source":  "Omarchy (omacom/omarchy/themes/catppuccin/colors.toml)",
+    "windows":  {
+                    "personalizeAppsLight":  0,
+                    "personalizeSystemLight":  0,
+                    "colorPrevalence":  1
+                },
+    "vscode":  {
+                   "extension":  "Catppuccin.catppuccin-vsc",
+                   "colorTheme":  "Catppuccin Mocha"
+               },
+    "windowsTerminal":  {
+                            "schemeName":  "Omarchy Catppuccin Mocha"
+                        },
+    "flowLauncher":  {
+                         "theme":  "Win11Dark"
+                     },
+    "cursor":  "#f5e0dc",
+    "selectionForeground":  "#1e1e2e",
+    "selectionBackground":  "#f5e0dc",
+    "black":  "#45475a",
+    "white":  "#bac2de",
+    "brightWhite":  "#a6adc8"
+}

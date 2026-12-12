@@ -1,0 +1,74 @@
+# Omarchy Solitude for btop - generated from the Omarchy palette
+
+# Main bg
+theme[main_bg]="#101315"
+
+# Main text color
+theme[main_fg]="#cacccc"
+
+# Title color for boxes
+theme[title]="#a5aeb4"
+
+# Higlight color for keyboard shortcuts
+theme[hi_fg]="#798186"
+
+# Background color of selected item in processes box
+theme[selected_bg]="#343d41"
+
+# Foreground color of selected item in processes box
+theme[selected_fg]="#a5aeb4"
+
+# Color of inactive/disabled text
+theme[inactive_fg]="#4b4e55"
+
+# Misc colors for processes box
+theme[proc_misc]="#707070"
+
+# Box outlines
+theme[cpu_box]="#343d41"
+theme[mem_box]="#343d41"
+theme[net_box]="#343d41"
+theme[proc_box]="#343d41"
+
+# Box divider lines
+theme[div_line]="#343d41"
+
+# temp graph colors
+theme[temp_start]="#9fa5a9"
+theme[temp_mid]="#d9dbdc"
+theme[temp_end]="#565d60"
+
+# cpu graph colors
+theme[cpu_start]="#9fa5a9"
+theme[cpu_mid]="#d9dbdc"
+theme[cpu_end]="#565d60"
+
+# free graph colors
+theme[free_start]="#9fa5a9"
+theme[free_mid]="#d9dbdc"
+theme[free_end]="#565d60"
+
+# cached graph colors
+theme[cached_start]="#9fa5a9"
+theme[cached_mid]="#d9dbdc"
+theme[cached_end]="#565d60"
+
+# available graph colors
+theme[available_start]="#9fa5a9"
+theme[available_mid]="#d9dbdc"
+theme[available_end]="#565d60"
+
+# used graph colors
+theme[used_start]="#9fa5a9"
+theme[used_mid]="#d9dbdc"
+theme[used_end]="#565d60"
+
+# download graph colors
+theme[download_start]="#9fa5a9"
+theme[download_mid]="#d9dbdc"
+theme[download_end]="#565d60"
+
+# upload graph colors
+theme[upload_start]="#9fa5a9"
+theme[upload_mid]="#d9dbdc"
+theme[upload_end]="#565d60"

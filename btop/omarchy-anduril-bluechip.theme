@@ -1,0 +1,74 @@
+# Omarchy Anduril Bluechip for btop - generated from the Omarchy palette
+
+# Main bg
+theme[main_bg]="#0a0b0c"
+
+# Main text color
+theme[main_fg]="#d6d4cd"
+
+# Title color for boxes
+theme[title]="#efeeea"
+
+# Higlight color for keyboard shortcuts
+theme[hi_fg]="#3d7bff"
+
+# Background color of selected item in processes box
+theme[selected_bg]="#12254d"
+
+# Foreground color of selected item in processes box
+theme[selected_fg]="#efeeea"
+
+# Color of inactive/disabled text
+theme[inactive_fg]="#4d4f52"
+
+# Misc colors for processes box
+theme[proc_misc]="#3fa9d6"
+
+# Box outlines
+theme[cpu_box]="#12254d"
+theme[mem_box]="#12254d"
+theme[net_box]="#12254d"
+theme[proc_box]="#12254d"
+
+# Box divider lines
+theme[div_line]="#12254d"
+
+# temp graph colors
+theme[temp_start]="#8fa67a"
+theme[temp_mid]="#ba9f80"
+theme[temp_end]="#d8414f"
+
+# cpu graph colors
+theme[cpu_start]="#8fa67a"
+theme[cpu_mid]="#ba9f80"
+theme[cpu_end]="#d8414f"
+
+# free graph colors
+theme[free_start]="#8fa67a"
+theme[free_mid]="#ba9f80"
+theme[free_end]="#d8414f"
+
+# cached graph colors
+theme[cached_start]="#8fa67a"
+theme[cached_mid]="#ba9f80"
+theme[cached_end]="#d8414f"
+
+# available graph colors
+theme[available_start]="#8fa67a"
+theme[available_mid]="#ba9f80"
+theme[available_end]="#d8414f"
+
+# used graph colors
+theme[used_start]="#8fa67a"
+theme[used_mid]="#ba9f80"
+theme[used_end]="#d8414f"
+
+# download graph colors
+theme[download_start]="#8fa67a"
+theme[download_mid]="#ba9f80"
+theme[download_end]="#d8414f"
+
+# upload graph colors
+theme[upload_start]="#8fa67a"
+theme[upload_mid]="#ba9f80"
+theme[upload_end]="#d8414f"

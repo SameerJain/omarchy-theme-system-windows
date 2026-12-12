@@ -1,0 +1,51 @@
+﻿{
+    "background":  "#060B1E",
+    "backgroundDark":  "#040816",
+    "foreground":  "#ffcead",
+    "foregroundBright":  "#ffcead",
+    "accent":  "#7d82d9",
+    "red":  "#ED5B5A",
+    "green":  "#92a593",
+    "yellow":  "#E9BB4F",
+    "blue":  "#7d82d9",
+    "magenta":  "#c89dc1",
+    "cyan":  "#a3bfd1",
+    "brightBlack":  "#6d7db6",
+    "brightRed":  "#faaaa9",
+    "brightGreen":  "#c4cfc4",
+    "brightYellow":  "#f7dc9c",
+    "brightBlue":  "#c2c4f0",
+    "brightMagenta":  "#ead7e7",
+    "brightCyan":  "#dfeaf0",
+    "brightWhite":  "#ffcead",
+    "extra":  {
+                  "border":  "#252e56",
+                  "gutter":  "#6d7db6",
+                  "orange":  "#eb8b54",
+                  "purple":  "#c89dc1",
+                  "teal":  "#a3bfd1"
+              },
+    "name":  "ethereal",
+    "displayName":  "Ethereal",
+    "source":  "Omarchy (omacom/omarchy/themes/ethereal/colors.toml)",
+    "windows":  {
+                    "personalizeAppsLight":  0,
+                    "personalizeSystemLight":  0,
+                    "colorPrevalence":  1
+                },
+    "vscode":  {
+                   "extension":  "Bjarne.ethereal-omarchy",
+                   "colorTheme":  "Ethereal"
+               },
+    "windowsTerminal":  {
+                            "schemeName":  "Omarchy Ethereal"
+                        },
+    "flowLauncher":  {
+                         "theme":  "Win11Dark"
+                     },
+    "cursor":  "#ffcead",
+    "selectionForeground":  "#060B1E",
+    "selectionBackground":  "#ffcead",
+    "black":  "#3C486D",
+    "white":  "#F99957"
+}

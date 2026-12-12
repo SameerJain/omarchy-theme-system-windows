@@ -1,0 +1,51 @@
+﻿{
+    "background":  "#FFFCF0",
+    "backgroundDark":  "#f2efe4",
+    "foreground":  "#100F0F",
+    "foregroundBright":  "#100F0F",
+    "accent":  "#205EA6",
+    "selectionBackground":  "#CECDC3",
+    "selectionForeground":  "#100F0F",
+    "red":  "#D14D41",
+    "green":  "#879A39",
+    "yellow":  "#D0A215",
+    "blue":  "#205EA6",
+    "magenta":  "#CE5D97",
+    "cyan":  "#3AA99F",
+    "white":  "#B7B5AC",
+    "brightRed":  "#D14D41",
+    "brightGreen":  "#879A39",
+    "brightYellow":  "#D0A215",
+    "brightBlue":  "#4385BE",
+    "brightMagenta":  "#CE5D97",
+    "brightCyan":  "#3AA99F",
+    "extra":  {
+                  "border":  "#CECDC3",
+                  "gutter":  "#B7B5AC",
+                  "orange":  "#d0772b",
+                  "purple":  "#CE5D97",
+                  "teal":  "#3AA99F"
+              },
+    "name":  "flexoki-light",
+    "displayName":  "Flexoki Light",
+    "source":  "Omarchy (omacom/omarchy/themes/flexoki-light/colors.toml)",
+    "windows":  {
+                    "personalizeAppsLight":  1,
+                    "personalizeSystemLight":  1,
+                    "colorPrevalence":  0
+                },
+    "vscode":  {
+                   "extension":  "shadesOfBuntu.flexoki-light",
+                   "colorTheme":  "flexoki-light"
+               },
+    "windowsTerminal":  {
+                            "schemeName":  "Omarchy Flexoki Light"
+                        },
+    "flowLauncher":  {
+                         "theme":  "Win11Light"
+                     },
+    "cursor":  "#100F0F",
+    "black":  "#DAD8CE",
+    "brightBlack":  "#100F0F",
+    "brightWhite":  "#CECDC3"
+}

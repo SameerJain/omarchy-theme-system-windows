@@ -1,0 +1,51 @@
+{
+  "background": "#0a0b0c",
+  "backgroundDark": "#060707",
+  "foreground": "#d6d4cd",
+  "foregroundBright": "#efeeea",
+  "cursor": "#e4e2dc",
+  "accent": "#3d7bff",
+  "selectionBackground": "#12254d",
+  "selectionForeground": "#efeeea",
+  "black": "#020202",
+  "red": "#d8414f",
+  "green": "#8fa67a",
+  "yellow": "#ba9f80",
+  "blue": "#3d7bff",
+  "magenta": "#8f8fc4",
+  "cyan": "#3fa9d6",
+  "white": "#4d4f52",
+  "brightBlack": "#4d4f52",
+  "brightRed": "#f05d6b",
+  "brightGreen": "#a9c492",
+  "brightYellow": "#dff140",
+  "brightBlue": "#7aa5ff",
+  "brightMagenta": "#ababde",
+  "brightCyan": "#6fc6ec",
+  "brightWhite": "#efeeea",
+  "extra": {
+    "border": "#12254d",
+    "gutter": "#4d4f52",
+    "orange": "#d08a55",
+    "purple": "#8f8fc4",
+    "teal": "#3fa9d6"
+  },
+  "name": "anduril-bluechip",
+  "displayName": "Anduril Bluechip",
+  "source": "Omarchy (omacom/omarchy/themes/anduril-bluechip/colors.toml)",
+  "windows": {
+    "personalizeAppsLight": 0,
+    "personalizeSystemLight": 0,
+    "colorPrevalence": 1
+  },
+  "vscode": {
+    "extension": "",
+    "colorTheme": ""
+  },
+  "windowsTerminal": {
+    "schemeName": "Omarchy Anduril Bluechip"
+  },
+  "flowLauncher": {
+    "theme": "Win11Dark"
+  }
+}

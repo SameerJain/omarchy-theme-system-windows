@@ -1,0 +1,51 @@
+{
+  "background": "#101315",
+  "backgroundDark": "#0c0e10",
+  "foreground": "#cacccc",
+  "foregroundBright": "#a5aeb4",
+  "cursor": "#cbc2be",
+  "accent": "#798186",
+  "selectionBackground": "#343d41",
+  "selectionForeground": "#a5aeb4",
+  "black": "#080a0b",
+  "red": "#565d60",
+  "green": "#9fa5a9",
+  "yellow": "#d9dbdc",
+  "blue": "#798186",
+  "magenta": "#aeaeae",
+  "cyan": "#707070",
+  "white": "#4b4e55",
+  "brightBlack": "#4b4e55",
+  "brightRed": "#de6145",
+  "brightGreen": "#343d41",
+  "brightYellow": "#c9c2b4",
+  "brightBlue": "#5d6367",
+  "brightMagenta": "#9a9a9a",
+  "brightCyan": "#707070",
+  "brightWhite": "#a5aeb4",
+  "extra": {
+    "border": "#343d41",
+    "gutter": "#4b4e55",
+    "orange": null,
+    "purple": "#aeaeae",
+    "teal": "#707070"
+  },
+  "name": "solitude",
+  "displayName": "Solitude",
+  "source": "Omarchy (omacom/omarchy/themes/solitude/colors.toml)",
+  "windows": {
+    "personalizeAppsLight": 0,
+    "personalizeSystemLight": 0,
+    "colorPrevalence": 1
+  },
+  "vscode": {
+    "extension": "",
+    "colorTheme": ""
+  },
+  "windowsTerminal": {
+    "schemeName": "Omarchy Solitude"
+  },
+  "flowLauncher": {
+    "theme": "Win11Dark"
+  }
+}

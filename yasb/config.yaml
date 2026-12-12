@@ -1,0 +1,34 @@
+# YASB ready config - Omarchy Tokyo Night
+# Install YASB: winget install --id AmN.YASB  (then copy this folder to ~/.config/yasb/)
+# Docs: https://github.com/amnweb/yasb
+watch_config: true
+bars:
+  primary:
+    enabled: true
+    screens: ['*']
+    layout:
+      left: ["workspaces", "active-window"]
+      center: ["clock"]
+      right: ["cpu", "memory", "battery", "systray"]
+    widgets:
+      workspaces:
+        type: "glazewm.workspaces.GlazewmWorkspacesWidget"
+        options: { hide_if_offline: false }
+      active-window:
+        type: "active_window.label"
+        options: { label: "{win.title}", max_length: 48 }
+      clock:
+        type: "clock.label"
+        options: { label: "\uf073 {time:%H:%M}  {date:%a %d %b}", label_alt: "{time:%Y-%m-%d %H:%M:%S}" }
+      cpu:
+        type: "cpu.label"
+        options: { label: "CPU {info.usage}%" }
+      memory:
+        type: "memory.label"
+        options: { label: "MEM {info.usage}%" }
+      battery:
+        type: "battery.label"
+        options: { label: "{icon} {percent}%" }
+      systray:
+        type: "systray.widget"
+        options: { class_name: "SystemTray" }

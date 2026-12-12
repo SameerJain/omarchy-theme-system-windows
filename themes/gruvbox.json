@@ -1,0 +1,51 @@
+﻿{
+    "background":  "#282828",
+    "backgroundDark":  "#1e1e1e",
+    "foreground":  "#d4be98",
+    "foregroundBright":  "#d4be98",
+    "cursor":  "#bdae93",
+    "accent":  "#7daea3",
+    "red":  "#ea6962",
+    "green":  "#a9b665",
+    "yellow":  "#d8a657",
+    "blue":  "#7daea3",
+    "magenta":  "#d3869b",
+    "cyan":  "#89b482",
+    "brightRed":  "#ea6962",
+    "brightGreen":  "#a9b665",
+    "brightYellow":  "#d8a657",
+    "brightBlue":  "#7daea3",
+    "brightMagenta":  "#d3869b",
+    "brightCyan":  "#89b482",
+    "brightWhite":  "#d4be98",
+    "extra":  {
+                  "border":  "#504945",
+                  "gutter":  "#665c54",
+                  "orange":  "#e1875c",
+                  "purple":  "#d3869b",
+                  "teal":  "#89b482"
+              },
+    "name":  "gruvbox",
+    "displayName":  "Gruvbox",
+    "source":  "Omarchy (omacom/omarchy/themes/gruvbox/colors.toml)",
+    "windows":  {
+                    "personalizeAppsLight":  0,
+                    "personalizeSystemLight":  0,
+                    "colorPrevalence":  1
+                },
+    "vscode":  {
+                   "extension":  "jdinhlife.gruvbox",
+                   "colorTheme":  "Gruvbox Dark Medium"
+               },
+    "windowsTerminal":  {
+                            "schemeName":  "Omarchy Gruvbox"
+                        },
+    "flowLauncher":  {
+                         "theme":  "Win11Dark"
+                     },
+    "selectionForeground":  "#ebdbb2",
+    "selectionBackground":  "#d65d0e",
+    "black":  "#3c3836",
+    "white":  "#d4be98",
+    "brightBlack":  "#3c3836"
+}
