@@ -1,0 +1,9 @@
+{
+  "backgroundDark": "#090909",
+  "extra": {
+    "border": "#1a1a1a",
+    "gutter": "#7a7a7a",
+    "orange": "#b9b9b9"
+  },
+  "source": "Omarchy (omacom/omarchy/themes/vantablack/colors.toml)"
+}

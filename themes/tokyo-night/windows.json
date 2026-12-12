@@ -1,0 +1,10 @@
+{
+  "backgroundDark": "#13141c",
+  "foregroundBright": "#c0caf5",
+  "extra": {
+    "border": "#292e42",
+    "gutter": "#414868",
+    "orange": "#eb927b"
+  },
+  "source": "Omarchy (omacom/omarchy/themes/tokyo-night/colors.toml)"
+}

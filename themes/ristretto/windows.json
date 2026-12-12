@@ -1,0 +1,9 @@
+{
+  "backgroundDark": "#211b1b",
+  "extra": {
+    "border": "#403e41",
+    "gutter": "#72696a",
+    "orange": "#fb9a77"
+  },
+  "source": "Omarchy (omacom/omarchy/themes/ristretto/colors.toml)"
+}
