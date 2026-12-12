@@ -41,10 +41,10 @@ foreach ($a in $AppDefs) { try { $a.Found = [bool](& $a.Test) } catch { $a.Found
       <TextBox x:Name="Search" Margin="0,8,0,0" Height="30" FontSize="14" VerticalContentAlignment="Center" Background="#16161e" Foreground="#c0caf5" BorderBrush="#292e42"/>
     </StackPanel>
     <Grid Grid.Row="1">
-      <Grid.RowDefinitions><RowDefinition Height="132"/><RowDefinition Height="*"/></Grid.RowDefinitions>
-      <ListBox x:Name="ThemeList" Grid.Row="0" Height="124" Background="#16161e" Foreground="#c0caf5" BorderBrush="#292e42" FontSize="14" ScrollViewer.HorizontalScrollBarVisibility="Auto" ScrollViewer.VerticalScrollBarVisibility="Disabled" HorizontalContentAlignment="Stretch">
+      <Grid.RowDefinitions><RowDefinition Height="168"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+      <ListBox x:Name="ThemeList" Grid.Row="0" Height="160" VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.ScrollUnit="Pixel" Background="#16161e" Foreground="#c0caf5" BorderBrush="#292e42" FontSize="14" ScrollViewer.HorizontalScrollBarVisibility="Auto" ScrollViewer.VerticalScrollBarVisibility="Disabled" HorizontalContentAlignment="Stretch">
         <ListBox.ItemsPanel>
-          <ItemsPanelTemplate><StackPanel Orientation="Horizontal"/></ItemsPanelTemplate>
+          <ItemsPanelTemplate><VirtualizingStackPanel Orientation="Horizontal"/></ItemsPanelTemplate>
         </ListBox.ItemsPanel>
         <ListBox.ItemTemplate>
           <DataTemplate>
@@ -86,7 +86,7 @@ foreach ($a in $AppDefs) { try { $a.Found = [bool](& $a.Test) } catch { $a.Found
         <ComboBox x:Name="WallBox"/>
         <Image x:Name="WallPreview" Margin="0,8,0,0" MaxHeight="180" Stretch="Uniform"/>
         <TextBlock Text="Integrations" Foreground="#787c99" Margin="0,10,0,4" FontWeight="Bold"/>
-        <ScrollViewer Height="92" VerticalScrollBarVisibility="Auto" Background="#16161e" Padding="8">
+        <ScrollViewer x:Name="AppScroll" Height="92" VerticalScrollBarVisibility="Auto" Padding="8">
           <WrapPanel x:Name="AppPanel" Orientation="Horizontal"/>
         </ScrollViewer>
         <TextBlock x:Name="Status" Text="Select a theme, tick apps, Apply." Foreground="#7aa2f7" Margin="0,10,0,0" TextWrapping="Wrap"/>
@@ -139,6 +139,21 @@ $BtnInstall = $win.FindName("BtnInstall")
 
 $Shown = @()
 $NormalLabel = "<< Normal (pre-Omarchy look)"
+# cards show a 300px decode, not the full wallpaper (the theme folders hold ~76 MB of art)
+$ThumbCache = @{}
+function Get-Thumb($path) {
+  if (-not $path -or -not (Test-Path $path)) { return $null }
+  if (-not $ThumbCache[$path]) {
+    try {
+      $bmp = New-Object Windows.Media.Imaging.BitmapImage
+      $bmp.BeginInit(); $bmp.UriSource = (New-Object System.Uri $path); $bmp.DecodePixelWidth = 300
+      $bmp.CacheOption = [Windows.Media.Imaging.BitmapCacheOption]::OnLoad; $bmp.EndInit(); $bmp.Freeze()
+      $ThumbCache[$path] = $bmp
+    } catch { return $null }
+  }
+  return $ThumbCache[$path]
+}
+
 function Refresh-List {
   $ThemeList.Items.Clear()
   $script:Shown = @()
@@ -154,7 +169,7 @@ function Refresh-List {
     $preview = Join-Path $ThemesDir "$($t.name)\preview.png"
     if (-not (Test-Path $preview)) { $preview = Join-Path $ThemesDir "$($t.name)\backgrounds\omarchy.png" }
     if (-not (Test-Path $preview)) { $preview = (Get-ChildItem (Join-Path $ThemesDir "$($t.name)\backgrounds") -File -ErrorAction SilentlyContinue | Sort-Object Name | Select-Object -First 1 -ExpandProperty FullName) }
-    [void]$ThemeList.Items.Add([pscustomobject]@{ Label=$t.displayName; Preview=$preview; CardBg=$t.background; CardFg=$t.foregroundBright })
+    [void]$ThemeList.Items.Add([pscustomobject]@{ Label=$t.displayName; Preview=(Get-Thumb $preview); CardBg=$t.background; CardFg=$t.foregroundBright })
     $script:Shown += $t
   }
   if ($ThemeList.Items.Count -gt 0) { $ThemeList.SelectedIndex = [Math]::Min($(if ($q) { 0 } else { 1 }), $ThemeList.Items.Count - 1) }
@@ -264,6 +279,7 @@ function Show-Theme($t) {
   try {
     $win.Background = Brush $t.background
     $win.Foreground = Brush $t.foregroundBright
+    $win.FindName("AppScroll").Background = Brush $t.backgroundDark
     foreach ($cb in $AppPanel.Children) { $cb.Foreground = $win.Foreground; $cb.Background = Brush $t.backgroundDark }
     $ThemeList.Background = Brush $t.backgroundDark
     $ThemeList.Foreground = Brush $t.foregroundBright

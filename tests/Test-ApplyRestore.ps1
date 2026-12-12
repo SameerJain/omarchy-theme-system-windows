@@ -31,7 +31,8 @@ function Snapshot {
   }
   return $h
 }
-function Diff($a, $b) {
+# not "Diff": that is an alias of Compare-Object on Windows, and aliases win over functions
+function Get-Changed($a, $b) {
   @(@($a.Keys) + @($b.Keys) | Select-Object -Unique | Where-Object { $a[$_] -ne $b[$_] })
 }
 function Run($argList) {
@@ -58,10 +59,10 @@ try {
   $original = Snapshot
 
   Run @('-Theme', $Theme)
-  $applied = Snapshot; if ($env:OMARCHY_TEST_VERBOSE) { Diff $original $applied }
-  if (-not (Diff $original $applied)) { $fail += "apply changed nothing ($($original.Count) files before, $($applied.Count) after)" }
+  $applied = Snapshot; if ($env:OMARCHY_TEST_VERBOSE) { Get-Changed $original $applied }
+  if (-not (Get-Changed $original $applied)) { $fail += "apply changed nothing ($($original.Count) files before, $($applied.Count) after)" }
   Run @('-Theme', $Theme)
-  $again = Diff $applied (Snapshot)
+  $again = Get-Changed $applied (Snapshot)
   if ($again) { $fail += "second apply changed: $($again -join ', ')" }
 
   Run @('-Theme', $Other)
