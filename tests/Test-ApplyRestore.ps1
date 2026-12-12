@@ -31,7 +31,7 @@ function Snapshot {
   return $h
 }
 function Diff($a, $b) {
-  @($a.Keys + $b.Keys | Select-Object -Unique | Where-Object { $a[$_] -ne $b[$_] })
+  @(@($a.Keys) + @($b.Keys) | Select-Object -Unique | Where-Object { $a[$_] -ne $b[$_] })
 }
 function Run($argList) {
   $env:APPDATA = Join-Path $Sandbox 'AppData'; $env:LOCALAPPDATA = Join-Path $Sandbox 'LocalAppData'

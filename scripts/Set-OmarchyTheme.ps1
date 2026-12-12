@@ -137,7 +137,8 @@ function Backup-File($Path) {
   if ((Get-Content $Path -TotalCount 1 -ErrorAction SilentlyContinue) -match 'created by Omarchy for Windows') { return }
   try { if ((Get-Item $Path).Length -eq 0) { Write-Host "  skip backup (empty file): $Path" -ForegroundColor Yellow; return } } catch {}
   if ($Path -like "*.json") {
-    try { Get-Content $Path -Raw -Encoding UTF8 | ConvertFrom-Json | Out-Null }
+    # VS Code style JSONC (comments, trailing commas) is valid there, and PS 5.1's parser rejects it
+    try { (Get-Content $Path -Raw -Encoding UTF8) -replace '(?m)^\s*//.*$', '' -replace ',(\s*[}\]])', '$1' | ConvertFrom-Json | Out-Null }
     catch { Write-Host "  skip backup (invalid JSON): $Path" -ForegroundColor Yellow; return }
   }
   Copy-Item $Path $bak -Force
