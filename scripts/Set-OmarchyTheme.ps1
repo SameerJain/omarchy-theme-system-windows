@@ -21,12 +21,15 @@ if (-not (Test-Path $ThemeFile)) {
   exit 1
 }
 $T = Get-Content $ThemeFile -Raw | ConvertFrom-Json
+. (Join-Path $PSScriptRoot 'Colors.ps1')
+$Muted = Get-Muted $T
 # names ignore case here, so a section writing $root would move the project folder for every section after it
-Set-Variable Root, T -Option ReadOnly
+Set-Variable Root, T, Muted -Option ReadOnly
 # spaces too: -Apps a,b typed inside PowerShell arrives as "a b"
 $AppSet = @($Apps -split '[,\s]+' | ForEach-Object { $_.Trim().ToLower() } | Where-Object { $_ -ne '' })
 function Use-App($n) { return ($AppSet -contains 'all') -or ($AppSet -contains $n) }
-$baselinePath = Join-Path $Root "factory\baseline.json"
+# OMARCHY_BASELINE lets the tests use a throwaway baseline instead of this machine's
+$baselinePath = if ($env:OMARCHY_BASELINE) { $env:OMARCHY_BASELINE } else { Join-Path $Root "factory\baseline.json" }
 # VS Code and Cursor settings are JSONC: edit only the theme line so comments and layout survive.
 function Get-JsoncTheme($path) {
   if ((Test-Path $path) -and ([IO.File]::ReadAllText((Convert-Path $path)) -match '"workbench\.colorTheme"\s*:\s*"([^"]*)"')) { return $Matches[1] }
@@ -413,7 +416,7 @@ try {
   $block = @"
 # >>> Omarchy $($T.displayName) >>>
 try {
-  Set-PSReadLineOption -Colors @{ Command = '$($T.blue)'; Parameter = '$($T.cyan)'; String = '$($T.green)'; Operator = '$($T.magenta)'; Variable = '$($T.brightCyan)'; Member = '$($T.foregroundBright)'; Type = '$($T.yellow)'; Number = '$($T.brightYellow)'; Comment = '$($T.white)'; ContinuationPrompt = '$($T.white)'; Emphasis = '$($T.accent)'; Error = '$($T.red)'; Selection = '$($T.selectionBackground)' } -ErrorAction SilentlyContinue
+  Set-PSReadLineOption -Colors @{ Command = '$($T.blue)'; Parameter = '$($T.cyan)'; String = '$($T.green)'; Operator = '$($T.magenta)'; Variable = '$($T.brightCyan)'; Member = '$($T.foregroundBright)'; Type = '$($T.yellow)'; Number = '$($T.brightYellow)'; Comment = '$Muted'; ContinuationPrompt = '$Muted'; Emphasis = '$($T.accent)'; Error = '$($T.red)'; Selection = '$($T.selectionBackground)' } -ErrorAction SilentlyContinue
   # Starship's init sets STARSHIP_SHELL; its prompt wins over this one
   if (-not `$env:STARSHIP_SHELL) {
     # truecolor escapes: Write-Host -ForegroundColor only takes the 16 console color names
@@ -624,21 +627,24 @@ try {
       New-Item $chrome -ItemType Directory -Force | Out-Null
       $start = "/* >>> Omarchy Theme Picker Windows: $label >>> */"; $end = "/* <<< Omarchy Theme Picker Windows: $label <<< */"; $markerRx = '(?s)' + [regex]::Escape($start) + '.*?' + [regex]::Escape($end)
       $css = if (Test-Path $cssPath) { [IO.File]::ReadAllText($cssPath) } else { '' }
+      $prefRx = '(?m)^user_pref\("toolkit\.legacyUserProfileCustomizations\.stylesheets",\s*[^;]+\);'
       if ($Restore) {
         if ($css -match [regex]::Escape($start)) {
           $css = [regex]::Replace($css, $markerRx + '\r?\n?', '')
-          [IO.File]::WriteAllText($cssPath, $css.TrimStart(), (New-Object Text.UTF8Encoding $false))
+          [IO.File]::WriteAllText($cssPath, $css, (New-Object Text.UTF8Encoding $false))
         }
         if (Test-Path "$prefsPath.bak-omarchy") {
-          $ptext = [IO.File]::ReadAllText($prefsPath) -replace '(?m)^user_pref\("toolkit\.legacyUserProfileCustomizations\.stylesheets",\s*[^;]+\);\r?\n?', ''
-          $old = [regex]::Match([IO.File]::ReadAllText("$prefsPath.bak-omarchy"), '(?m)^user_pref\("toolkit\.legacyUserProfileCustomizations\.stylesheets",\s*[^;]+\);').Value
-          if ($old) { $ptext = $ptext.TrimEnd() + "`r`n" + $old + "`r`n" }
+          # put the original line back in place, or drop ours if there was none
+          $old = [regex]::Match([IO.File]::ReadAllText("$prefsPath.bak-omarchy"), $prefRx).Value
+          $ptext = [IO.File]::ReadAllText($prefsPath)
+          $ptext = if ($old) { [regex]::Replace($ptext, $prefRx, { param($m) $old }) } else { [regex]::Replace($ptext, $prefRx + '\r?\n?', '') }
           [IO.File]::WriteAllText($prefsPath, $ptext, (New-Object Text.UTF8Encoding $false))
         }
         Write-Host "  $label -> Omarchy chrome removed ($profile)" -ForegroundColor Green
       } else {
         Backup-File $cssPath; Backup-File $prefsPath
-        $css = [regex]::Replace($css, $markerRx, '').TrimEnd()
+        $css = [regex]::Replace($css, $markerRx + '\r?\n?', '')
+        if ($css -and $css -notmatch '\n$') { $css += "`r`n" }
         $block = @($start,
           ":root { --omarchy-bg: $($T.background); --omarchy-bg-dark: $($T.backgroundDark); --omarchy-fg: $($T.foregroundBright); --omarchy-accent: $($T.accent); --omarchy-selection: $($T.selectionBackground); }",
           "#navigator-toolbox, #zen-sidebar-top-buttons, #zen-tabs-wrapper, #sidebar-box, #sidebar-header, #sidebar-search-container { background: var(--omarchy-bg-dark) !important; color: var(--omarchy-fg) !important; }",
@@ -647,10 +653,10 @@ try {
           ".tabbrowser-tab[selected] .tab-label, .tabbrowser-tab[visuallyselected] .tab-label, #zen-sidebar-top-buttons toolbarbutton:hover { color: var(--omarchy-accent) !important; }",
           "#urlbar, #searchbar, .urlbar-input-container { background: var(--omarchy-bg-dark) !important; color: var(--omarchy-fg) !important; border-color: var(--omarchy-selection) !important; }",
           "#statuspanel-label { background: var(--omarchy-bg-dark) !important; color: var(--omarchy-fg) !important; border-color: var(--omarchy-accent) !important; }", $end) -join "`r`n"
-        [IO.File]::WriteAllText($cssPath, ($css + "`r`n" + $block + "`r`n"), (New-Object Text.UTF8Encoding $false))
+        [IO.File]::WriteAllText($cssPath, ($css + $block + "`r`n"), (New-Object Text.UTF8Encoding $false))
         $ptext = [IO.File]::ReadAllText($prefsPath); $pref = 'user_pref("toolkit.legacyUserProfileCustomizations.stylesheets", true);'
-        if ($ptext -notmatch '(?m)^user_pref\("toolkit\.legacyUserProfileCustomizations\.stylesheets"') { $ptext = $ptext.TrimEnd() + "`r`n" + $pref + "`r`n" }
-        else { $ptext = $ptext -replace '(?m)^user_pref\("toolkit\.legacyUserProfileCustomizations\.stylesheets",\s*[^;]+\);', $pref }
+        if ($ptext -match $prefRx) { $ptext = [regex]::Replace($ptext, $prefRx, { param($m) $pref }) }
+        else { $ptext += $(if ($ptext -and $ptext -notmatch '\n$') { "`n" }) + $pref + "`n" }
         [IO.File]::WriteAllText($prefsPath, $ptext, (New-Object Text.UTF8Encoding $false))
         Write-Host "  $label -> $($T.displayName) chrome ($profile)" -ForegroundColor Green
       }
@@ -990,7 +996,7 @@ try {
       Write-Host "  delta -> $syn" -ForegroundColor Green
     }
     # fzf finder colors (user env, picked up by new shells)
-    $fzf = "--color=fg:#$($T.foreground.TrimStart('#')),bg:#$($T.background.TrimStart('#')),hl:#$($T.accent.TrimStart('#')),fg+:#$($T.foregroundBright.TrimStart('#')),bg+:#$($T.selectionBackground.TrimStart('#')),hl+:#$($T.accent.TrimStart('#')),info:#$($T.yellow.TrimStart('#')),prompt:#$($T.green.TrimStart('#')),pointer:#$($T.cyan.TrimStart('#')),marker:#$($T.magenta.TrimStart('#')),spinner:#$($T.cyan.TrimStart('#')),header:#$($T.white.TrimStart('#'))"
+    $fzf = "--color=fg:#$($T.foreground.TrimStart('#')),bg:#$($T.background.TrimStart('#')),hl:#$($T.accent.TrimStart('#')),fg+:#$($T.foregroundBright.TrimStart('#')),bg+:#$($T.selectionBackground.TrimStart('#')),hl+:#$($T.accent.TrimStart('#')),info:#$($T.yellow.TrimStart('#')),prompt:#$($T.green.TrimStart('#')),pointer:#$($T.cyan.TrimStart('#')),marker:#$($T.magenta.TrimStart('#')),spinner:#$($T.cyan.TrimStart('#')),header:#$($Muted.TrimStart('#'))"
     [Environment]::SetEnvironmentVariable('FZF_DEFAULT_OPTS', $fzf, 'User')
     Write-Host "  fzf -> palette ($($T.displayName))" -ForegroundColor Green
     # eza file colors (LS_COLORS style user env)
