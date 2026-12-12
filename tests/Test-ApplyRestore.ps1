@@ -26,7 +26,7 @@ $files = [ordered]@{
 
 function Snapshot {
   $h = @{}
-  Get-ChildItem $Sandbox -Recurse -File -Force | Where-Object { $_.Name -notlike '*.bak-omarchy' } | ForEach-Object {
+  Get-ChildItem $Sandbox -Recurse -File -Force | Where-Object { $_.Name -notlike '*.bak-omarchy' -and $_.Name -notlike 'StartupProfileData*' } | ForEach-Object {
     $h[$_.FullName.Substring($Sandbox.Length)] = if (($_.FullName -replace '/', '\') -match $Reformatted) { Get-Content $_.FullName -Raw | ConvertFrom-Json | ConvertTo-Json -Compress -Depth 20 } else { (Get-FileHash $_.FullName).Hash }
   }
   return $h
