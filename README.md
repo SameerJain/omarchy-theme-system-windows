@@ -19,6 +19,10 @@ the app opens without a terminal window. For a source checkout, use
 The picker’s **Update** button runs a fast-forward-only Git update and relaunches
 the app. It never overwrites machine-local restore data or logs.
 
+Every push to `main` also builds a Windows artifact through GitHub Actions. The
+artifact contains the native launcher; the repository checkout remains the
+source of the picker scripts, themes, and integrations.
+
 ![Omarchy Theme System for Windows picker](screenshots/picker.png)
 
 Coordinated Omarchy-style theming across the whole PC. One theme switch updates
