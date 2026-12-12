@@ -637,6 +637,22 @@ try {
 }
 
 # ---------- 14. Starship prompt palette ----------
+if (Use-App 'discord') {
+try {
+  $discordDirs = @("$env:APPDATA\Vencord\themes", "$env:APPDATA\BetterDiscord\themes") | Where-Object { Test-Path $_ }
+  if (-not $discordDirs) { $discordDirs = @(Join-Path $Root 'integrations\discord\generated'); New-Item $discordDirs[0] -ItemType Directory -Force | Out-Null }
+  foreach ($dir in $discordDirs) {
+    $cssPath = Join-Path $dir "omarchy-$Theme.css"
+    if ($Restore) { Remove-Item (Join-Path $dir 'omarchy-*.css') -Force -ErrorAction SilentlyContinue; continue }
+    $css = @("/* Omarchy Theme System for Windows: $($T.displayName) */",
+      ":root { --omarchy-bg: $($T.background); --omarchy-bg-dark: $($T.backgroundDark); --omarchy-fg: $($T.foregroundBright); --omarchy-muted: $($T.brightBlack); --omarchy-accent: $($T.accent); --omarchy-selection: $($T.selectionBackground); --background-primary: var(--omarchy-bg); --background-secondary: var(--omarchy-bg-dark); --background-tertiary: var(--omarchy-bg-dark); --background-floating: var(--omarchy-bg-dark); --background-modifier-hover: var(--omarchy-selection); --background-modifier-selected: var(--omarchy-selection); --brand-experiment: var(--omarchy-accent); --brand-experiment-560: var(--omarchy-accent); --text-normal: var(--omarchy-fg); --text-muted: var(--omarchy-muted); --interactive-normal: var(--omarchy-fg); --interactive-active: var(--omarchy-accent); --header-primary: var(--omarchy-fg); --header-secondary: var(--omarchy-muted); }")
+    [IO.File]::WriteAllLines($cssPath, [string[]]$css)
+    Write-Host "  Discord theme plugin -> $cssPath" -ForegroundColor Green
+  }
+} catch { Write-Warning "Discord theme plugin failed: $_" }
+}
+
+# ---------- 15. Starship prompt palette ----------
 if (Use-App 'starship') {
 try {
   $sp = "$env:USERPROFILE\.config\starship.toml"

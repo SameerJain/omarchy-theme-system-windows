@@ -1,0 +1,13 @@
+[
+  { "name": "Discord", "mode": "plugin", "route": "Vencord or BetterDiscord CSS theme", "safe": true },
+  { "name": "Firefox", "mode": "userChrome", "route": "Firefox profile chrome/userChrome.css", "safe": true },
+  { "name": "Zen Browser", "mode": "userChrome", "route": "Zen profile chrome/userChrome.css", "safe": true },
+  { "name": "WezTerm", "mode": "config", "route": "Lua config palette include", "safe": true },
+  { "name": "Alacritty", "mode": "config", "route": "TOML colors section", "safe": true },
+  { "name": "Kitty", "mode": "config", "route": "kitty.conf color entries", "safe": true },
+  { "name": "Slack", "mode": "plugin", "route": "Custom CSS only", "safe": false },
+  { "name": "Notion", "mode": "plugin", "route": "Custom CSS only", "safe": false },
+  { "name": "Docker Desktop", "mode": "dark", "route": "Native dark mode", "safe": true },
+  { "name": "GitHub Desktop", "mode": "dark", "route": "Native dark mode", "safe": true },
+  { "name": "Microsoft Office", "mode": "dark", "route": "Native Office theme", "safe": true }
+]

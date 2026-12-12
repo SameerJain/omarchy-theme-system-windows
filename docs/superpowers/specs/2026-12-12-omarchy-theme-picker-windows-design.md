@@ -1,9 +1,9 @@
-# Omarchy Theme Picker Windows
+# Omarchy Theme System for Windows
 
 ## Intent
 
 Turn the existing Omarchy-inspired Windows theming utility into a portable,
-public project named **Omarchy Theme Picker Windows**. It should make one
+public project named **Omarchy Theme System for Windows**. It should make one
 theme choice feel coherent across Windows, terminals, editors, launchers,
 browsers, shells, bars, and other common desktop apps.
 

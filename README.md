@@ -1,4 +1,4 @@
-# Omarchy Theme Picker Windows
+# Omarchy Theme System for Windows
 
 An Omarchy-inspired Windows theme picker. It is a PowerShell/WPF utility with
 no third-party runtime dependency; clone it anywhere and launch the picker
@@ -7,15 +7,18 @@ from that checkout.
 ## Install
 
 ```powershell
-git clone https://github.com/<your-user>/omarchy-windows.git
-cd omarchy-windows
-.\Launch-Picker.bat
+git clone https://github.com/SameerJain/omarchy-theme-system-windows.git
+cd omarchy-theme-system-windows
+.\Launch-Picker.vbs
 ```
 
-The desktop shortcut uses `Ctrl+Alt+O`. If you create your own shortcut, point
-it at `Launch-Picker.bat` or run `picker\OmarchyPicker.ps1` with PowerShell.
+The desktop shortcut uses `Ctrl+Alt+O`. It targets `wscript.exe`, so the app
+opens as a GUI without a terminal window. If you create your own shortcut,
+point it at `Launch-Picker.vbs`.
 The picker’s **Update** button runs a fast-forward-only Git update and relaunches
 the app. It never overwrites machine-local restore data or logs.
+
+![Omarchy Theme System for Windows picker](screenshots/picker.png)
 
 Coordinated Omarchy-style theming across the whole PC. One theme switch updates
 everything below. Palettes are Omarchy's own (`omacom/omarchy` quattro branch).
@@ -23,18 +26,18 @@ everything below. Palettes are Omarchy's own (`omacom/omarchy` quattro branch).
 Active now: **Tokyo Night**.
 
 ## Picker (graphical)
-- Double-click `Launch-Picker.bat`, or Desktop shortcut **Omarchy Theme Picker** (`Ctrl+Alt+O`), or:
+- Double-click `Launch-Picker.vbs`, or Desktop shortcut **Omarchy Theme System for Windows** (`Ctrl+Alt+O`), or:
 ```powershell
-powershell -ExecutionPolicy Bypass -File "$HOME\omarchy-windows\picker\OmarchyPicker.ps1"
+powershell -ExecutionPolicy Bypass -File "$HOME\omarchy-theme-system-windows\picker\OmarchyPicker.ps1"
 ```
 Pick any theme (or **<< Normal** to put back your pre-Omarchy look), choose a
 wallpaper with live preview, tick the apps, hit **Apply**.
 Direct (no GUI):
 ```powershell
-powershell -ExecutionPolicy Bypass -File "$HOME\omarchy-windows\scripts\Set-OmarchyTheme.ps1" -Theme nord
-powershell -ExecutionPolicy Bypass -File "$HOME\omarchy-windows\scripts\Set-OmarchyTheme.ps1" -Theme nord -Apps terminal,vscode -Wallpaper keep
-powershell -ExecutionPolicy Bypass -File "$HOME\omarchy-windows\scripts\Set-OmarchyTheme.ps1" -Restore
-powershell -ExecutionPolicy Bypass -File "$HOME\omarchy-windows\scripts\Set-OmarchyTheme.ps1" -Restore -Apps flow,obsidian
+powershell -ExecutionPolicy Bypass -File "$HOME\omarchy-theme-system-windows\scripts\Set-OmarchyTheme.ps1" -Theme nord
+powershell -ExecutionPolicy Bypass -File "$HOME\omarchy-theme-system-windows\scripts\Set-OmarchyTheme.ps1" -Theme nord -Apps terminal,vscode -Wallpaper keep
+powershell -ExecutionPolicy Bypass -File "$HOME\omarchy-theme-system-windows\scripts\Set-OmarchyTheme.ps1" -Restore
+powershell -ExecutionPolicy Bypass -File "$HOME\omarchy-theme-system-windows\scripts\Set-OmarchyTheme.ps1" -Restore -Apps flow,obsidian
 ```
 
 ## What gets themed (verified working, apply -> restore -> re-apply tested)
@@ -66,6 +69,8 @@ powershell -ExecutionPolicy Bypass -File "$HOME\omarchy-windows\scripts\Set-Omar
 - **Zen Browser** — writes a backed-up `userChrome.css` block that themes Zen's
   sidebars, tab strip, URL bar, toolbar, selection, and status panel. Restart
   Zen after applying so Firefox chrome reloads the stylesheet.
+- **Discord** — generates a per-theme Vencord/BetterDiscord CSS theme when one
+  of those theme directories exists, or stages it under `integrations\discord\generated`.
 - **Starship** — `[palettes.omarchy]` generated from the palette, `palette`
   set at the top of the file where TOML reads it.
 - **Console** — classic `cmd`/PS 5.1 palette slots recolored (slots 0/7 take
@@ -105,10 +110,9 @@ color changes, and Chrome shows "Managed by your organization" while it's set
 
 ## Not auto-modified (by design)
 Spotify theming needs Spicetify (installs hooks — ask first).
-Discord/Notion/Office/Docker Desktop: dark mode only. Discord Nitro's two
-accent colors are account/UI state and are not exposed through a stable local
-setting, so this project does not edit Discord's internal files or pretend to
-apply those colors.
+Notion/Slack remain plugin-only. Discord Nitro's two accent colors are
+account/UI state, so the generated CSS route is opt-in and does not edit
+Discord's private files.
 
 ## Restore data
 
@@ -128,7 +132,7 @@ Every touched file keeps a `.bak-omarchy` copy beside it. Delete them when happy
 
 ## Layout
 ```
-omarchy-windows/
+omarchy-theme-system-windows/
   themes/      24 x <theme>.json
   wallpapers/  18 themes x Omarchy art (72 files); 6 themes keep yours
   icons/       72 generated (folder/recycle/this-pc per theme)

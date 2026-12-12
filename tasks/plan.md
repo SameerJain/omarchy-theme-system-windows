@@ -1,4 +1,4 @@
-# Implementation Plan: Omarchy Theme Picker Windows
+# Implementation Plan: Omarchy Theme System for Windows
 
 ## Overview
 
@@ -13,7 +13,7 @@ and publish a clean public release.
 - [ ] Reconcile the local release checkout with the public GitHub repository.
 - [ ] Remove remaining personal-only assumptions and document local baseline
       setup.
-- [ ] Rename user-facing branding to Omarchy Theme Picker Windows.
+- [x] Rename the repository and user-facing branding to Omarchy Theme System for Windows.
 
 ### Phase 2: Theme model
 

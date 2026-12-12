@@ -1,4 +1,4 @@
-# Omarchy Theme Picker Windows - graphical theme picker v2 (WPF, no dependencies)
+# Omarchy Theme System for Windows - graphical theme picker v2 (WPF, no dependencies)
 # Features: live self-theming, search, per-app toggles with install detection,
 # terminal/editor/browser preview, apply log.
 Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase
@@ -27,6 +27,7 @@ $AppDefs = @(
   @{ Key='chrome';    Label='Chrome';      Test={ Test-Path "$env:LOCALAPPDATA\Google\Chrome\User Data\Default\Preferences" } },
   @{ Key='edge';      Label='Edge';        Test={ Test-Path "$env:LOCALAPPDATA\Microsoft\Edge\User Data\Default\Preferences" } },
   @{ Key='zen';       Label='Zen Browser'; Test={ Test-Path "$env:APPDATA\zen\profiles.ini" } },
+  @{ Key='discord';   Label='Discord theme plugin'; Test={ Test-Path "$env:APPDATA\Vencord" -or Test-Path "$env:APPDATA\BetterDiscord" } },
   @{ Key='shell';     Label='Shell prompt'; Test={ $true } },
   @{ Key='obsidian';  Label='Obsidian';    Test={ Test-Path "$env:USERPROFILE\Documents\Software\Obsidian Vault\.obsidian\appearance.json" } },
   @{ Key='starship';  Label='Starship';    Test={ Test-Path "$env:USERPROFILE\.config\starship.toml" } },
@@ -48,7 +49,7 @@ foreach ($a in $AppDefs) { try { $a.Found = [bool](& $a.Test) } catch { $a.Found
 [xml]$xaml = @"
 <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="Omarchy Theme Picker Windows" Width="920" Height="680"
+        Title="Omarchy Theme System for Windows" Width="920" Height="680"
         Background="#1a1b26" Foreground="#c0caf5" WindowStartupLocation="CenterScreen">
   <Grid Margin="16">
     <Grid.RowDefinitions>
@@ -57,17 +58,29 @@ foreach ($a in $AppDefs) { try { $a.Found = [bool](& $a.Test) } catch { $a.Found
       <RowDefinition Height="Auto"/>
     </Grid.RowDefinitions>
     <StackPanel Grid.Row="0" Orientation="Vertical" Margin="0,0,0,12">
-      <TextBlock Text="Omarchy Theme Picker Windows" FontSize="22" FontWeight="Bold"/>
-      <TextBlock Text="24 themes. Tick the apps to theme, Apply, done. Chrome/Edge toolbar colors ask Windows for admin once when they change." FontSize="12" Foreground="#787c99" TextWrapping="Wrap"/>
-      <TextBox x:Name="SearchBox" Margin="0,8,0,0" Height="28" Background="#16161e" Foreground="#c0caf5" BorderBrush="#292e42" FontSize="13"/>
+      <TextBlock Text="Omarchy Theme System for Windows" FontSize="22" FontWeight="Bold"/>
+      <TextBlock Text="Scroll through the themes, preview the palette, then apply it across the apps you choose." FontSize="12" Foreground="#787c99" TextWrapping="Wrap"/>
     </StackPanel>
     <Grid Grid.Row="1">
-      <Grid.ColumnDefinitions>
-        <ColumnDefinition Width="230"/>
-        <ColumnDefinition Width="*"/>
-      </Grid.ColumnDefinitions>
-      <ListBox x:Name="ThemeList" Grid.Column="0" Background="#16161e" Foreground="#c0caf5" BorderBrush="#292e42" FontSize="14"/>
-      <ScrollViewer Grid.Column="1" Margin="16,0,0,0" VerticalScrollBarVisibility="Auto">
+      <Grid.RowDefinitions><RowDefinition Height="132"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+      <ListBox x:Name="ThemeList" Grid.Row="0" Height="124" Background="#16161e" Foreground="#c0caf5" BorderBrush="#292e42" FontSize="14" ScrollViewer.HorizontalScrollBarVisibility="Auto" ScrollViewer.VerticalScrollBarVisibility="Disabled" HorizontalContentAlignment="Stretch">
+        <ListBox.ItemsPanel>
+          <ItemsPanelTemplate><StackPanel Orientation="Horizontal"/></ItemsPanelTemplate>
+        </ListBox.ItemsPanel>
+        <ListBox.ItemTemplate>
+          <DataTemplate>
+            <Border Background="#20212e" CornerRadius="8" Padding="12" Margin="0,0,8,0">
+              <StackPanel Width="150"><Image Source="{Binding Preview}" Height="58" Stretch="UniformToFill"/><TextBlock Text="{Binding Label}" Margin="0,8,0,0" FontWeight="SemiBold" TextWrapping="Wrap"/></StackPanel>
+            </Border>
+          </DataTemplate>
+        </ListBox.ItemTemplate>
+        <ListBox.ItemContainerStyle>
+          <Style TargetType="ListBoxItem">
+            <Setter Property="Width" Value="180"/><Setter Property="Padding" Value="0"/>
+          </Style>
+        </ListBox.ItemContainerStyle>
+      </ListBox>
+      <ScrollViewer Grid.Row="1" Margin="0,10,0,0" VerticalScrollBarVisibility="Auto">
       <StackPanel Orientation="Vertical">
         <TextBlock x:Name="ThemeTitle" Text="Tokyo Night" FontSize="20" FontWeight="Bold"/>
         <TextBlock x:Name="ThemeSub" Text="" FontSize="11" Foreground="#787c99" Margin="0,0,0,10" TextWrapping="Wrap"/>
@@ -93,8 +106,10 @@ foreach ($a in $AppDefs) { try { $a.Found = [bool](& $a.Test) } catch { $a.Found
         <TextBlock Text="Wallpaper" Foreground="#787c99" Margin="0,10,0,4" FontWeight="Bold"/>
         <ComboBox x:Name="WallBox"/>
         <Image x:Name="WallPreview" Margin="0,8,0,0" MaxHeight="180" Stretch="Uniform"/>
-        <TextBlock Text="Apps to theme" Foreground="#787c99" Margin="0,10,0,4" FontWeight="Bold"/>
-        <WrapPanel x:Name="AppPanel" Orientation="Horizontal"/>
+        <TextBlock Text="Integrations" Foreground="#787c99" Margin="0,10,0,4" FontWeight="Bold"/>
+        <ScrollViewer Height="92" VerticalScrollBarVisibility="Auto" Background="#16161e" Padding="8">
+          <WrapPanel x:Name="AppPanel" Orientation="Horizontal"/>
+        </ScrollViewer>
         <TextBlock x:Name="Status" Text="Select a theme, tick apps, Apply." Foreground="#7aa2f7" Margin="0,10,0,0" TextWrapping="Wrap"/>
         <TextBox x:Name="LogBox" Height="110" Margin="0,8,0,0" FontFamily="Consolas" FontSize="11" Background="#16161e" Foreground="#787c99" BorderBrush="#292e42" IsReadOnly="True" VerticalScrollBarVisibility="Auto" TextWrapping="Wrap"/>
       </StackPanel>
@@ -113,7 +128,6 @@ foreach ($a in $AppDefs) { try { $a.Found = [bool](& $a.Test) } catch { $a.Found
 $reader = New-Object System.Xml.XmlNodeReader $xaml
 $win = [Windows.Markup.XamlReader]::Load($reader)
 
-$SearchBox = $win.FindName("SearchBox")
 $ThemeList = $win.FindName("ThemeList")
 $ThemeTitle = $win.FindName("ThemeTitle")
 $ThemeSub = $win.FindName("ThemeSub")
@@ -137,14 +151,15 @@ $BtnClose = $win.FindName("BtnClose")
 
 $Shown = @()
 $NormalLabel = "<< Normal (pre-Omarchy look)"
-function Refresh-List($filter) {
+function Refresh-List {
   $ThemeList.Items.Clear()
   $script:Shown = @()
-  [void]$ThemeList.Items.Add($NormalLabel)
+  [void]$ThemeList.Items.Add([pscustomobject]@{ Label=$NormalLabel; Preview=$null })
   $script:Shown += $null
   foreach ($t in $Themes) {
-    if ($filter -and $t.displayName -notlike "*$filter*" -and $t.name -notlike "*$filter*") { continue }
-    [void]$ThemeList.Items.Add($t.displayName)
+    $preview = Join-Path $Root "wallpapers\$($t.name)\omarchy.png"
+    if (-not (Test-Path $preview)) { $preview = (Get-ChildItem (Join-Path $Root "wallpapers\$($t.name)") -File -ErrorAction SilentlyContinue | Select-Object -First 1 -ExpandProperty FullName) }
+    [void]$ThemeList.Items.Add([pscustomobject]@{ Label=$t.displayName; Preview=$preview })
     $script:Shown += $t
   }
   if ($ThemeList.Items.Count -gt 0) { $ThemeList.SelectedIndex = 1 }
@@ -186,7 +201,10 @@ foreach ($a in $AppDefs) {
   $cb = New-Object Windows.Controls.CheckBox
   $mark = if ($a.Found) { "[found]" } else { "[missing]" }
   $cb.Content = "$($a.Label) $mark"
-  $cb.Margin = "0,0,14,6"
+  $cb.Margin = "0,0,8,6"
+  $cb.Padding = "8,5"
+  $cb.Width = 185
+  $cb.Background = (New-Object Windows.Media.BrushConverter).ConvertFromString("#20212e")
   $cb.Foreground = (New-Object Windows.Media.BrushConverter).ConvertFromString("#c0caf5")
   $cb.IsChecked = $a.Found
   $cb.Tag = $a.Key
@@ -255,8 +273,6 @@ function Show-Theme($t) {
     foreach ($cb in $AppPanel.Children) { $cb.Foreground = $win.Foreground }
     $ThemeList.Background = Brush $t.backgroundDark
     $ThemeList.Foreground = Brush $t.foregroundBright
-    $SearchBox.Background = Brush $t.backgroundDark
-    $SearchBox.Foreground = Brush $t.foregroundBright
     $LogBox.Background = Brush $t.backgroundDark
     $BtnApply.Background = Brush $t.accent
     $BtnApply.Foreground = Brush $t.background
@@ -337,7 +353,6 @@ function Apply-Theme($t, [switch]$Restart) {
 
 $ThemeList.Add_SelectionChanged({ Show-Theme (Get-SelectedTheme) })
 $WallBox.Add_SelectionChanged({ Show-WallPreview $script:WallPaths[$WallBox.SelectedIndex] })
-$SearchBox.Add_TextChanged({ Refresh-List $SearchBox.Text })
 $BtnApply.Add_Click({ Apply-Theme (Get-SelectedTheme) })
 $BtnRestart.Add_Click({ Apply-Theme (Get-SelectedTheme) -Restart })
 $BtnUpdate.Add_Click({
@@ -349,11 +364,10 @@ $BtnUpdate.Add_Click({
 })
 $BtnClose.Add_Click({ $win.Close() })
 
-Refresh-List ""
+Refresh-List
 $idx = 0
 for ($i = 0; $i -lt $Shown.Count; $i++) { if ($Shown[$i].name -eq "tokyo-night") { $idx = $i } }
 $ThemeList.SelectedIndex = $idx
-$SearchBox.Focus() | Out-Null
 # a hotkey launch can open behind the active window, so bring it to the front once drawn
 $win.Add_ContentRendered({ $win.Topmost = $true; $win.Activate(); $win.Topmost = $false })
 [void]$win.ShowDialog()

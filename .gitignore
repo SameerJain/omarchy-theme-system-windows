@@ -9,6 +9,7 @@ factory/original.theme
 factory/pre-2026-12-10/
 HANDOFF.md
 vendor/omarchy-wm/
+integrations/discord/generated/
 
 # Windows and editor noise
 Thumbs.db
