@@ -1,5 +1,6 @@
 # Omarchy Theme System for Windows - graphical theme picker v2 (WPF, no dependencies)
-# Features: live self-theming, search, per-app toggles with install detection,
+# Features: live self-theming, type-to-search, keyboard control, remembered choices,
+# per-app toggles with install detection, theme install from URL,
 # terminal/editor/browser preview, apply log.
 Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase
 
@@ -8,6 +9,11 @@ if (-not $Root -or $Root -eq "") { throw "Could not resolve the Omarchy project 
 $ThemesDir = Join-Path $Root "themes"
 $ApplyScript = Join-Path $Root "scripts\Set-OmarchyTheme.ps1"
 $LogDir = Join-Path $Root "logs"
+$BaselinePath = Join-Path $Root "factory\baseline.json"
+# last theme and ticked apps, kept per user outside the install folder
+$PrefsPath = Join-Path $env:LOCALAPPDATA "OmarchyThemeSystem\picker.json"
+$Prefs = $null
+try { $Prefs = Get-Content $PrefsPath -Raw -ErrorAction Stop | ConvertFrom-Json } catch {}
 
 . (Join-Path $Root "scripts\Theme.ps1")
 $Themes = @(Get-OmarchyThemes $Root)
@@ -31,7 +37,8 @@ foreach ($a in $AppDefs) { try { $a.Found = [bool](& $a.Test) } catch { $a.Found
     </Grid.RowDefinitions>
     <StackPanel Grid.Row="0" Orientation="Vertical" Margin="0,0,0,12">
       <TextBlock Text="Omarchy Theme System for Windows" FontSize="22" FontWeight="Bold"/>
-      <TextBlock Text="Scroll through the themes, preview the palette, then apply it across the apps you choose." FontSize="12" Foreground="#787c99" TextWrapping="Wrap"/>
+      <TextBlock Text="Type to search, arrows to browse, Enter to apply, Esc to close." FontSize="12" Foreground="#787c99" TextWrapping="Wrap"/>
+      <TextBox x:Name="Search" Margin="0,8,0,0" Height="30" FontSize="14" VerticalContentAlignment="Center" Background="#16161e" Foreground="#c0caf5" BorderBrush="#292e42"/>
     </StackPanel>
     <Grid Grid.Row="1">
       <Grid.RowDefinitions><RowDefinition Height="132"/><RowDefinition Height="*"/></Grid.RowDefinitions>
@@ -126,6 +133,7 @@ $BtnApply = $win.FindName("BtnApply")
 $BtnRestart = $win.FindName("BtnRestart")
 $BtnUpdate = $win.FindName("BtnUpdate")
 $BtnClose = $win.FindName("BtnClose")
+$Search = $win.FindName("Search")
 $ThemeUrl = $win.FindName("ThemeUrl")
 $BtnInstall = $win.FindName("BtnInstall")
 
@@ -134,9 +142,14 @@ $NormalLabel = "<< Normal (pre-Omarchy look)"
 function Refresh-List {
   $ThemeList.Items.Clear()
   $script:Shown = @()
-  [void]$ThemeList.Items.Add([pscustomobject]@{ Label=$NormalLabel; Preview=$null; CardBg='#20212e'; CardFg='#c0caf5' })
-  $script:Shown += $null
+  $q = $Search.Text.Trim()
+  if (-not $q) {
+    $label = if (Test-Path $BaselinePath) { $NormalLabel } else { "Normal (apply a theme first to record it)" }
+    [void]$ThemeList.Items.Add([pscustomobject]@{ Label=$label; Preview=$null; CardBg='#20212e'; CardFg='#c0caf5' })
+    $script:Shown += $null
+  }
   foreach ($t in $Themes) {
+    if ($q -and "$($t.displayName) $($t.name)" -notlike "*$q*") { continue }
     # Omarchy's preview.png, else the theme's first background
     $preview = Join-Path $ThemesDir "$($t.name)\preview.png"
     if (-not (Test-Path $preview)) { $preview = Join-Path $ThemesDir "$($t.name)\backgrounds\omarchy.png" }
@@ -144,7 +157,7 @@ function Refresh-List {
     [void]$ThemeList.Items.Add([pscustomobject]@{ Label=$t.displayName; Preview=$preview; CardBg=$t.background; CardFg=$t.foregroundBright })
     $script:Shown += $t
   }
-  if ($ThemeList.Items.Count -gt 0) { $ThemeList.SelectedIndex = 1 }
+  if ($ThemeList.Items.Count -gt 0) { $ThemeList.SelectedIndex = [Math]::Min($(if ($q) { 0 } else { 1 }), $ThemeList.Items.Count - 1) }
 }
 
 function Get-Wallpapers($t) {
@@ -186,7 +199,7 @@ foreach ($a in $AppDefs) {
   $cb.Width = 185
   $cb.Background = (New-Object Windows.Media.BrushConverter).ConvertFromString("#20212e")
   $cb.Foreground = (New-Object Windows.Media.BrushConverter).ConvertFromString("#c0caf5")
-  $cb.IsChecked = $a.Found
+  $cb.IsChecked = if ($Prefs.apps) { $Prefs.apps -contains $a.Key } else { $a.Found }
   $cb.Tag = $a.Key
   if ($a.Note) { $cb.ToolTip = $a.Note }
   [void]$AppPanel.Children.Add($cb)
@@ -283,6 +296,21 @@ function Selected-Apps {
   return $keys
 }
 
+# per-app outcome from the applier's log: lines that say skipped, need a restart, or need admin
+function Get-ResultSummary {
+  try {
+    $latest = Get-ChildItem (Join-Path $LogDir "*.log") -ErrorAction Stop | Sort-Object LastWriteTime -Descending | Select-Object -First 1
+    $lines = @(Get-Content $latest.FullName | Where-Object { $_ -match '^  \S' })
+    $skipped = @($lines | Where-Object { $_ -match 'skipped|not found|not installed' }).Count
+    $restart = @($lines | Where-Object { $_ -match 'restart|reopen' }).Count
+    $admin = @($lines | Where-Object { $_ -match 'admin' }).Count
+    $failed = @(Get-Content $latest.FullName | Where-Object { $_ -match 'WARNING' }).Count
+    $parts = @("$($lines.Count - $skipped) done"); if ($skipped) { $parts += "$skipped skipped" }
+    if ($restart) { $parts += "$restart need a restart" }; if ($admin) { $parts += "$admin need admin" }; if ($failed) { $parts += "$failed failed" }
+    return " (" + ($parts -join ", ") + "; details below)"
+  } catch { return "" }
+}
+
 function Show-LogTail {
   try {
     $latest = Get-ChildItem (Join-Path $LogDir "*.log") -ErrorAction Stop | Sort-Object LastWriteTime -Descending | Select-Object -First 1
@@ -297,7 +325,7 @@ $Timer = New-Object Windows.Threading.DispatcherTimer
 $Timer.Interval = [TimeSpan]::FromMilliseconds(600)
 $Timer.Add_Tick({
   Show-LogTail
-  if ($script:Proc.HasExited) { $Timer.Stop(); $Status.Text = $script:DoneText }
+  if ($script:Proc.HasExited) { $Timer.Stop(); $Status.Text = $script:DoneText + (Get-ResultSummary) }
 })
 
 function Start-Applier($argList, $busyText, $doneText) {
@@ -322,7 +350,12 @@ function Selected-WallpaperArg {
 }
 
 function Apply-Theme($t, [switch]$Restart) {
+  try {
+    New-Item (Split-Path $PrefsPath) -ItemType Directory -Force | Out-Null
+    @{ theme = $(if ($t) { $t.name } else { '' }); apps = @(Selected-Apps) } | ConvertTo-Json | Set-Content $PrefsPath -Encoding UTF8
+  } catch {}
   if (-not $t) {
+    if (-not (Test-Path $BaselinePath)) { $Status.Text = "Nothing to restore yet: the first apply on this PC records your current look."; return }
     $a = @('-Restore'); if ($Restart) { $a += '-RestartApps' }
     Start-Applier $a "Restoring the ticked apps to how they were before Omarchy..." "Originals restored for the ticked apps. Reopen Flow Launcher and Obsidian to see them."
     return
@@ -357,10 +390,26 @@ $BtnInstall.Add_Click({
 })
 $BtnClose.Add_Click({ $win.Close() })
 
+$Search.Add_TextChanged({ Refresh-List })
+# keys work while typing in the search box, like Omarchy's picker
+$win.Add_PreviewKeyDown({
+  param($sender, $e)
+  # only from the search box or the theme strip, so the wallpaper list and app toggles keep their own keys
+  if (-not ($Search.IsKeyboardFocused -or $ThemeList.IsKeyboardFocusWithin)) { return }
+  $n = $ThemeList.Items.Count
+  switch ($e.Key) {
+    { $_ -in 'Right', 'Down' } { if ($n) { $ThemeList.SelectedIndex = ($ThemeList.SelectedIndex + 1) % $n; $ThemeList.ScrollIntoView($ThemeList.SelectedItem) }; $e.Handled = $true }
+    { $_ -in 'Left', 'Up' } { if ($n) { $ThemeList.SelectedIndex = ($ThemeList.SelectedIndex - 1 + $n) % $n; $ThemeList.ScrollIntoView($ThemeList.SelectedItem) }; $e.Handled = $true }
+    'Return' { if ($ThemeList.SelectedIndex -ge 0) { Apply-Theme (Get-SelectedTheme) }; $e.Handled = $true }
+    'Escape' { if ($Search.Text) { $Search.Text = '' } else { $win.Close() }; $e.Handled = $true }
+  }
+})
+
 Refresh-List
-$idx = 0
-for ($i = 0; $i -lt $Shown.Count; $i++) { if ($Shown[$i].name -eq "tokyo-night") { $idx = $i } }
+$want = if ($Prefs.theme) { $Prefs.theme } else { 'tokyo-night' }
+$idx = 1
+for ($i = 0; $i -lt $Shown.Count; $i++) { if ($Shown[$i].name -eq $want) { $idx = $i } }
 $ThemeList.SelectedIndex = $idx
 # a hotkey launch can open behind the active window, so bring it to the front once drawn
-$win.Add_ContentRendered({ $win.Topmost = $true; $win.Activate(); $win.Topmost = $false })
+$win.Add_ContentRendered({ $win.Topmost = $true; $win.Activate(); $win.Topmost = $false; [void]$Search.Focus() })
 [void]$win.ShowDialog()
