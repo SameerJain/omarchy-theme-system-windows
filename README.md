@@ -136,17 +136,17 @@ omarchy-windows/
   scripts/     Set-OmarchyTheme.ps1 (-Theme/-RestartApps/-Apps/-Restore/-Wallpaper)
   picker/      OmarchyPicker.ps1 (search, per-app toggles, wallpaper preview, log tail)
   tests/       Check-State.ps1 (prints live state for every app)
-  factory/     baseline.json (pre-Omarchy originals) + original.theme + pre-2026-12-10/
+  factory/     local-only restore snapshots (not committed)
   yasb/        staged config + styles
   glazewm/     old staged config (superseded by vendor/omarchy-wm)
   vendor/             optional tiling WM dependency instructions
   upstream/    Omarchy's own per-theme files (btop, vscode, chromium, colors)
   logs/        per-run transcripts
-  Launch-Picker.bat   README.md   HANDOFF.md
+  Launch-Picker.bat   README.md   LICENSE
 ```
 
 ## Tiling desktop (Omarchy keys)
-Installed from `vendor/omarchy-wm` (every file read before install). Runs at
+If installed from the optional `vendor/omarchy-wm` dependency, it runs at
 sign-in from the Startup folder: GlazeWM (tiles windows, starts the Zebar top
 bar) and `~/omarchy/omarchy.ahk` (Omarchy's app keys). Windows Snap is off and
 the taskbar hides while the script runs.
@@ -159,9 +159,10 @@ the taskbar hides while the script runs.
 
 To turn it off: quit GlazeWM and omarchy.ahk from the tray, delete
 `GlazeWM.lnk` and `omarchy.ahk.lnk` from `shell:startup`, and switch Snap
-windows back on in Settings > System > Multitasking. To update: `git pull` in
-`vendor/omarchy-wm`, read the diff, run its `install.ps1 -SkipInstall`, then
-re-apply a theme with **Tiling WM + bar** ticked.
+windows back on in Settings > System > Multitasking. To update the optional
+dependency, clone or pull it under `vendor/omarchy-wm`, read the diff, run its
+`install.ps1 -SkipInstall`, then re-apply a theme with **Tiling WM + bar**
+ticked.
 
 ## Omarchy hotkey note
 `.lnk` hotkeys can't use Win, so the shortcut uses `Ctrl+Alt+O`.
