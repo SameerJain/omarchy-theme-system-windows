@@ -26,6 +26,7 @@ $AppDefs = @(
   @{ Key='flow';      Label='Flow Launcher'; Test={ Test-Path "$env:APPDATA\FlowLauncher\Settings\Settings.json" } },
   @{ Key='chrome';    Label='Chrome';      Test={ Test-Path "$env:LOCALAPPDATA\Google\Chrome\User Data\Default\Preferences" } },
   @{ Key='edge';      Label='Edge';        Test={ Test-Path "$env:LOCALAPPDATA\Microsoft\Edge\User Data\Default\Preferences" } },
+  @{ Key='zen';       Label='Zen Browser'; Test={ Test-Path "$env:APPDATA\zen\profiles.ini" } },
   @{ Key='shell';     Label='Shell prompt'; Test={ $true } },
   @{ Key='obsidian';  Label='Obsidian';    Test={ Test-Path "$env:USERPROFILE\Documents\Software\Obsidian Vault\.obsidian\appearance.json" } },
   @{ Key='starship';  Label='Starship';    Test={ Test-Path "$env:USERPROFILE\.config\starship.toml" } },
@@ -102,6 +103,7 @@ foreach ($a in $AppDefs) { try { $a.Found = [bool](& $a.Test) } catch { $a.Found
     <StackPanel Grid.Row="2" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,14,0,0">
       <Button x:Name="BtnApply" Content="Apply" Width="80" Height="32" Margin="0,0,8,0" Background="#7aa2f7" Foreground="#1a1b26" FontWeight="Bold"/>
       <Button x:Name="BtnRestart" Content="Apply + Restart apps" Width="150" Height="32" Margin="0,0,8,0" Background="#bb9af7" Foreground="#1a1b26" FontWeight="Bold"/>
+      <Button x:Name="BtnUpdate" Content="Update" Width="80" Height="32" Margin="0,0,8,0" Background="#9ece6a" Foreground="#1a1b26" FontWeight="Bold"/>
       <Button x:Name="BtnClose" Content="Close" Width="80" Height="32" Background="#16161e" Foreground="#c0caf5" BorderBrush="#292e42"/>
     </StackPanel>
   </Grid>
@@ -130,6 +132,7 @@ $Status = $win.FindName("Status")
 $LogBox = $win.FindName("LogBox")
 $BtnApply = $win.FindName("BtnApply")
 $BtnRestart = $win.FindName("BtnRestart")
+$BtnUpdate = $win.FindName("BtnUpdate")
 $BtnClose = $win.FindName("BtnClose")
 
 $Shown = @()
@@ -337,6 +340,13 @@ $WallBox.Add_SelectionChanged({ Show-WallPreview $script:WallPaths[$WallBox.Sele
 $SearchBox.Add_TextChanged({ Refresh-List $SearchBox.Text })
 $BtnApply.Add_Click({ Apply-Theme (Get-SelectedTheme) })
 $BtnRestart.Add_Click({ Apply-Theme (Get-SelectedTheme) -Restart })
+$BtnUpdate.Add_Click({
+  $Status.Text = "Updating the picker..."
+  try {
+    Start-Process powershell -WindowStyle Hidden -ArgumentList @('-NoProfile','-ExecutionPolicy','Bypass','-File',"$Root\scripts\Update-OmarchyThemePicker.ps1",'-Restart')
+    $win.Close()
+  } catch { $Status.Text = "Update failed: $_" }
+})
 $BtnClose.Add_Click({ $win.Close() })
 
 Refresh-List ""

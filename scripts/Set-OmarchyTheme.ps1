@@ -578,7 +578,65 @@ if ($needAdmin.Count) {
   }
 }
 
-# ---------- 13. Starship prompt palette ----------
+# ---------- 13. Zen Browser (Firefox chrome + sidebars) ----------
+# Zen's distinctive side UI is controlled by userChrome.css, not Chromium policy.
+if (Use-App 'zen') {
+try {
+  $zenRoot = "$env:APPDATA\zen"
+  $profilesIni = Join-Path $zenRoot "profiles.ini"
+  if (-not (Test-Path $profilesIni)) { Write-Host "  Zen Browser not found, skipped" -ForegroundColor DarkGray }
+  else {
+    $ini = Get-Content $profilesIni; $profiles = @()
+    for ($i = 0; $i -lt $ini.Count; $i++) {
+      if ($ini[$i] -match '^Path=(.+)$') {
+        $p = $Matches[1]
+        if ($i -gt 0 -and $ini[$i - 1] -match '^IsRelative=1$') { $p = Join-Path $zenRoot $p }
+        elseif (-not [IO.Path]::IsPathRooted($p)) { $p = Join-Path $zenRoot $p }
+        if (Test-Path (Join-Path $p 'prefs.js')) { $profiles += $p }
+      }
+    }
+    foreach ($profile in ($profiles | Select-Object -Unique)) {
+      $chrome = Join-Path $profile 'chrome'; $cssPath = Join-Path $chrome 'userChrome.css'; $prefsPath = Join-Path $profile 'prefs.js'
+      New-Item $chrome -ItemType Directory -Force | Out-Null
+      $start = '/* >>> Omarchy Theme Picker Windows: Zen Browser >>> */'; $end = '/* <<< Omarchy Theme Picker Windows: Zen Browser <<< */'
+      $css = if (Test-Path $cssPath) { [IO.File]::ReadAllText($cssPath) } else { '' }
+      if ($Restore) {
+        if ($css -match [regex]::Escape($start)) {
+          $css = [regex]::Replace($css, '(?s)\/\* >>> Omarchy Theme Picker Windows: Zen Browser >>> \*\/.*?\/\* <<< Omarchy Theme Picker Windows: Zen Browser <<< \*\/\r?\n?', '')
+          [IO.File]::WriteAllText($cssPath, $css.TrimStart(), (New-Object Text.UTF8Encoding $false))
+        }
+        if (Test-Path "$prefsPath.bak-omarchy") {
+          $ptext = [IO.File]::ReadAllText($prefsPath) -replace '(?m)^user_pref\("toolkit\.legacyUserProfileCustomizations\.stylesheets",\s*[^;]+\);\r?\n?', ''
+          $old = [regex]::Match([IO.File]::ReadAllText("$prefsPath.bak-omarchy"), '(?m)^user_pref\("toolkit\.legacyUserProfileCustomizations\.stylesheets",\s*[^;]+\);').Value
+          if ($old) { $ptext = $ptext.TrimEnd() + "`r`n" + $old + "`r`n" }
+          [IO.File]::WriteAllText($prefsPath, $ptext, (New-Object Text.UTF8Encoding $false))
+        }
+        Write-Host "  Zen Browser -> Omarchy chrome removed ($profile)" -ForegroundColor Green
+      } else {
+        Backup-File $cssPath; Backup-File $prefsPath
+        $css = [regex]::Replace($css, '(?s)\/\* >>> Omarchy Theme Picker Windows: Zen Browser >>> \*\/.*?\/\* <<< Omarchy Theme Picker Windows: Zen Browser <<< \*\/', '').TrimEnd()
+        $block = @($start,
+          ":root { --omarchy-bg: $($T.background); --omarchy-bg-dark: $($T.backgroundDark); --omarchy-fg: $($T.foregroundBright); --omarchy-accent: $($T.accent); --omarchy-selection: $($T.selectionBackground); }",
+          "#navigator-toolbox, #zen-sidebar-top-buttons, #zen-tabs-wrapper, #sidebar-box, #sidebar-header, #sidebar-search-container { background: var(--omarchy-bg-dark) !important; color: var(--omarchy-fg) !important; }",
+          "#nav-bar, #PersonalToolbar, #TabsToolbar { background: var(--omarchy-bg) !important; color: var(--omarchy-fg) !important; border-color: var(--omarchy-selection) !important; }",
+          ".tabbrowser-tab[selected], .tabbrowser-tab[visuallyselected] { background: var(--omarchy-selection) !important; color: var(--omarchy-fg) !important; }",
+          ".tabbrowser-tab[selected] .tab-label, .tabbrowser-tab[visuallyselected] .tab-label, #zen-sidebar-top-buttons toolbarbutton:hover { color: var(--omarchy-accent) !important; }",
+          "#urlbar, #searchbar, .urlbar-input-container { background: var(--omarchy-bg-dark) !important; color: var(--omarchy-fg) !important; border-color: var(--omarchy-selection) !important; }",
+          "#statuspanel-label { background: var(--omarchy-bg-dark) !important; color: var(--omarchy-fg) !important; border-color: var(--omarchy-accent) !important; }", $end) -join "`r`n"
+        [IO.File]::WriteAllText($cssPath, ($css + "`r`n" + $block + "`r`n"), (New-Object Text.UTF8Encoding $false))
+        $ptext = [IO.File]::ReadAllText($prefsPath); $pref = 'user_pref("toolkit.legacyUserProfileCustomizations.stylesheets", true);'
+        if ($ptext -notmatch '(?m)^user_pref\("toolkit\.legacyUserProfileCustomizations\.stylesheets"') { $ptext = $ptext.TrimEnd() + "`r`n" + $pref + "`r`n" }
+        else { $ptext = $ptext -replace '(?m)^user_pref\("toolkit\.legacyUserProfileCustomizations\.stylesheets",\s*[^;]+\);', $pref }
+        [IO.File]::WriteAllText($prefsPath, $ptext, (New-Object Text.UTF8Encoding $false))
+        Write-Host "  Zen Browser -> $($T.displayName) chrome + sidebars ($profile)" -ForegroundColor Green
+      }
+    }
+    if (-not $Restore) { Write-Host "  Zen Browser: restart required to load userChrome.css" -ForegroundColor Yellow }
+  }
+} catch { Write-Warning "Zen Browser failed: $_" }
+}
+
+# ---------- 14. Starship prompt palette ----------
 if (Use-App 'starship') {
 try {
   $sp = "$env:USERPROFILE\.config\starship.toml"
@@ -1040,6 +1098,7 @@ if ($RestartApps) {
   Restart-App "Obsidian"
   Restart-App "Code"
   Restart-App "Cursor"
+  Restart-App "zen"
   Write-Host "  Windows Terminal picks up the new scheme live (open a new tab)." -ForegroundColor DarkGray
 }
 

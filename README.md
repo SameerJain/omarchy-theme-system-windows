@@ -14,6 +14,8 @@ cd omarchy-windows
 
 The desktop shortcut uses `Ctrl+Alt+O`. If you create your own shortcut, point
 it at `Launch-Picker.bat` or run `picker\OmarchyPicker.ps1` with PowerShell.
+The picker’s **Update** button runs a fast-forward-only Git update and relaunches
+the app. It never overwrites machine-local restore data or logs.
 
 Coordinated Omarchy-style theming across the whole PC. One theme switch updates
 everything below. Palettes are Omarchy's own (`omacom/omarchy` quattro branch).
@@ -61,6 +63,9 @@ powershell -ExecutionPolicy Bypass -File "$HOME\omarchy-windows\scripts\Set-Omar
   needs an admin run — `HKCU\SOFTWARE\Policies` is admin-owned — otherwise it
   skips with a hint). Dark/light mode follows the theme (skipped safely
   while running — close and re-apply).
+- **Zen Browser** — writes a backed-up `userChrome.css` block that themes Zen's
+  sidebars, tab strip, URL bar, toolbar, selection, and status panel. Restart
+  Zen after applying so Firefox chrome reloads the stylesheet.
 - **Starship** — `[palettes.omarchy]` generated from the palette, `palette`
   set at the top of the file where TOML reads it.
 - **Console** — classic `cmd`/PS 5.1 palette slots recolored (slots 0/7 take
