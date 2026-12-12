@@ -53,11 +53,13 @@ try {
     New-Item (Split-Path $p) -ItemType Directory -Force | Out-Null
     [IO.File]::WriteAllText($p, ($files[$k] -creplace 'VAULT', ((Join-Path $Sandbox 'Vault') -replace '\\', '/')))
   }
+  # resolve 8.3 short names (RUNNER~1) so paths match what Get-ChildItem returns
+  $Sandbox = (Get-Item $Sandbox).FullName
   $original = Snapshot
 
   Run @('-Theme', $Theme)
   $applied = Snapshot; if ($env:OMARCHY_TEST_VERBOSE) { Diff $original $applied }
-  if (-not (Diff $original $applied)) { $fail += "apply changed nothing" }
+  if (-not (Diff $original $applied)) { $fail += "apply changed nothing ($($original.Count) files before, $($applied.Count) after)" }
   Run @('-Theme', $Theme)
   $again = Diff $applied (Snapshot)
   if ($again) { $fail += "second apply changed: $($again -join ', ')" }
