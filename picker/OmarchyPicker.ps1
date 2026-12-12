@@ -42,7 +42,7 @@ $AppDefs = @(
   @{ Key='opencode';  Label='OpenCode';    Test={ [bool](Get-Command opencode -ErrorAction SilentlyContinue) } },
   @{ Key='btop';      Label='btop';        Test={ [bool](Get-Command btop -ErrorAction SilentlyContinue) } },
   @{ Key='cli';       Label='CLI (bat/delta/fzf/eza)'; Test={ [bool](Get-Command bat -ErrorAction SilentlyContinue) } },
-  @{ Key='nvim';      Label='Neovim';      Test={ Test-Path "$env:LOCALAPPDATA\nvim\init.lua" } },
+  @{ Key='nvim';      Label='Neovim';      Test={ Test-Path "$env:LOCALAPPDATA\nvim\lua\plugins" } },
   @{ Key='jetbrains'; Label='JetBrains IDEs'; Test={ Test-Path "$env:APPDATA\JetBrains" } },
   @{ Key='rainmeter'; Label='Rainmeter';   Test={ Test-Path "C:\Program Files\Rainmeter\Rainmeter.exe" } },
   @{ Key='omarchywm'; Label='Tiling WM + bar'; Test={ Test-Path "$env:USERPROFILE\.glzr\zebar\omarchy" } }

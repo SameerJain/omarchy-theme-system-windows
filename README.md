@@ -32,8 +32,7 @@ and themes, and publishes the zip as a GitHub Release.
 
 Coordinated Omarchy-style theming across the whole PC. One theme switch updates
 everything below. Palettes are Omarchy's own (`omacom/omarchy` quattro branch).
-**24 themes, 72 real Omarchy wallpapers, 24 Obsidian snippets, 72 icons.**
-Active now: **Tokyo Night**.
+**24 themes, 72 real Omarchy wallpapers, 72 icons.**
 
 ## Picker (graphical)
 - Double-click `dist\OmarchyThemeSystem.exe`, or use the Desktop shortcut
@@ -69,8 +68,8 @@ powershell -ExecutionPolicy Bypass -File "$HOME\omarchy-theme-system-windows\scr
 - **PowerToys** — theme locked to dark/light/system to match (was `system`).
 - **PowerShell (5.1 + 7, incl. VS Code integrated)** — PSReadLine colors + prompt
   in theme green/accent. Idempotent block marked `# >>> Omarchy`.
-- **Obsidian** — per-theme snippet `omarchy-<theme>.css` (24 total, rendered
-  from Omarchy's official `obsidian.css.tpl` template), enabled
+- **Obsidian** — per-theme snippet `omarchy-<theme>.css`, rendered into every
+  vault from Omarchy's official `obsidian.css.tpl` template and enabled
   automatically; base theme flips dark/light with the palette. Stopped first so
   it can't revert the write, then relaunched.
 - **Browsers** — Chrome/Edge get Omarchy's toolbar tint via the
@@ -102,8 +101,8 @@ powershell -ExecutionPolicy Bypass -File "$HOME\omarchy-theme-system-windows\scr
 - **bat + delta** — closest bundled syntax theme per Omarchy theme (verified names).
 - **fzf + eza** — `FZF_DEFAULT_OPTS` / `EZA_COLORS` generated from the palette.
 - **mintty (Git Bash)** — `~/.minttyrc` palette generated (only if you had none).
-- **Neovim** — switches your installed `tokyonight.nvim` style
-  (`tokyonight-night` dark / `tokyonight-day` light).
+- **Neovim** — for a LazyVim config, drops Omarchy's own `neovim.lua` plugin
+  spec into `lua\plugins\omarchy-theme.lua` (18 themes; others keep yours).
 - **OpenCode TUI** — `cli.json` theme name + mode (closest documented built-in,
   e.g. `tokyonight`; see `opencode.ai/docs/themes`).
 - **JetBrains IDEs** (CLion/GoLand/IntelliJ/PyCharm/RustRover/WebStorm) —
@@ -136,10 +135,9 @@ Discord's private files.
 
 ## Restore data
 
-The restore files `factory\baseline.json` and `factory\original.theme` are
-machine-specific and intentionally ignored by Git. A fresh clone can apply
-themes immediately; `-Restore` is available only after that machine has a
-local baseline. If no baseline exists, the script stops with a clear message.
+`factory\baseline.json` is machine-specific and ignored by Git. The first apply
+on a machine records the current Windows, editor, launcher, console, and icon
+settings there, before changing anything, and `-Restore` puts those back.
 
 ## Themes (24)
 anduril-bluechip, catppuccin, catppuccin-latte, ethereal, everforest,
@@ -159,7 +157,6 @@ omarchy-theme-system-windows/
   btop/        24 staged btop themes
   scripts/     Set-OmarchyTheme.ps1 (-Theme/-RestartApps/-Apps/-Restore/-Wallpaper)
   picker/      OmarchyPicker.ps1 (search, per-app toggles, wallpaper preview, log tail)
-  tests/       Check-State.ps1 (prints live state for every app)
   factory/     local-only restore snapshots (not committed)
   yasb/        staged config + styles
   glazewm/     old staged config (superseded by vendor/omarchy-wm)
@@ -179,8 +176,6 @@ the taskbar hides while the script runs.
 - `Win+1..0` workspaces, `Win+Arrows` focus, `Win+Shift+Arrows` move, `Win+W` close,
   `Win+T` float, `Win+F` fullscreen.
 - `Win+Shift+Space` shows/hides the Windows taskbar. `Win+Esc` power menu.
-- Your own `Documents\AutoHotkey\shortcuts.ahk` keys (Alt+1..9, Ctrl+Alt+arrows,
-  Win+Alt+Left/Right desktops) don't overlap and keep working.
 
 To turn it off: quit GlazeWM and omarchy.ahk from the tray, delete
 `GlazeWM.lnk` and `omarchy.ahk.lnk` from `shell:startup`, and switch Snap
@@ -192,4 +187,4 @@ ticked.
 ## Omarchy hotkey note
 `.lnk` hotkeys can't use Win, so the shortcut uses `Ctrl+Alt+O`.
 For true `Win+Ctrl+Shift+Space`, use PowerToys Keyboard Manager
-(already installed) to remap it to `Ctrl+Alt+O`.
+to remap it to `Ctrl+Alt+O`.

@@ -1030,23 +1030,16 @@ try {
 # ---------- 20. Neovim (switches the installed tokyonight.nvim style) ----------
 if (Use-App 'nvim') {
 try {
-  $tl = "$env:LOCALAPPDATA\nvim\lua\conf\plugins\theme.lua"
-  if (-not (Test-Path $tl)) { Write-Host "  Neovim theme.lua not found, skipped" -ForegroundColor DarkGray }
-  elseif ($Restore) {
-    $wantBack = Get-BaselineProp $O 'nvimDefault'; if (-not $wantBack) { $wantBack = 'onedark' }
-    $c = [IO.File]::ReadAllText($tl)
-    $c = $c -replace 'local default\s*=\s*"[^"]+"', ('local default = "' + $wantBack + '"')
-    [IO.File]::WriteAllText($tl, $c, (New-Object Text.UTF8Encoding $false))
-    Write-Host "  Neovim -> default $wantBack back" -ForegroundColor Green
+  # Same as Omarchy: the theme's neovim.lua is a LazyVim plugin spec dropped into lua\plugins.
+  $nvPlugins = "$env:LOCALAPPDATA\nvim\lua\plugins"; $nvFile = Join-Path $nvPlugins 'omarchy-theme.lua'
+  $nvSrc = Join-Path $Root "upstream\$Theme\neovim.lua"
+  if (-not (Test-Path $nvPlugins)) { Write-Host "  Neovim: no LazyVim lua\plugins folder, skipped" -ForegroundColor DarkGray }
+  elseif ($Restore -or -not (Test-Path $nvSrc)) {
+    Remove-Item $nvFile -Force -ErrorAction SilentlyContinue
+    Write-Host "  Neovim -> $(if ($Restore) { 'Omarchy theme spec removed' } else { "no upstream Neovim theme for $Theme, your own colorscheme is used" })" -ForegroundColor Green
   } else {
-    Backup-File $tl
-    $want = if ($T.windows.personalizeAppsLight -eq 1) { 'tokyonight-day' } else { 'tokyonight-night' }
-    $c = [IO.File]::ReadAllText($tl)
-    if ($c -match 'local default\s*=\s*"[^"]+"') {
-      $c = $c -replace 'local default\s*=\s*"[^"]+"', ('local default = "' + $want + '"')
-      [IO.File]::WriteAllText($tl, $c, (New-Object Text.UTF8Encoding $false))
-      Write-Host "  Neovim -> $want" -ForegroundColor Green
-    } else { Write-Host "  Neovim theme.lua has no default line, left alone" -ForegroundColor Yellow }
+    Copy-Item $nvSrc $nvFile -Force
+    Write-Host "  Neovim -> $($T.displayName) (LazyVim installs the plugin on next start)" -ForegroundColor Green
   }
 } catch { Write-Warning "Neovim failed: $_" }
 }
