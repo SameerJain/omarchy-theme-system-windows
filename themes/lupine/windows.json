@@ -1,0 +1,12 @@
+{
+  "backgroundDark": "#ececec",
+  "foregroundBright": "#000000",
+  "extra": {
+    "border": "#d0d0d0"
+  },
+  "source": "Omarchy (omacom/omarchy/themes/lupine/colors.toml)",
+  "vscode": {
+    "extension": "",
+    "colorTheme": ""
+  }
+}

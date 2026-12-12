@@ -1,0 +1,13 @@
+{
+  "backgroundDark": "#060707",
+  "foregroundBright": "#efeeea",
+  "extra": {
+    "border": "#12254d",
+    "orange": "#d08a55"
+  },
+  "source": "Omarchy (omacom/omarchy/themes/anduril-bluechip/colors.toml)",
+  "vscode": {
+    "extension": "",
+    "colorTheme": ""
+  }
+}

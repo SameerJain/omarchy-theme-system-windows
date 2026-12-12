@@ -15,16 +15,18 @@ $ErrorActionPreference = "Continue"
 $PSDefaultParameterValues['Get-Content:Encoding'] = 'UTF8'
 $Root = Split-Path -Parent $PSScriptRoot
 if (-not $Root -or $Root -eq "") { throw "Could not resolve the Omarchy project folder from the applier path." }
-$ThemeFile = Join-Path $Root "themes\$Theme.json"
-if (-not (Test-Path $ThemeFile)) {
-  Write-Error "Theme not found: $ThemeFile. Available: $((Get-ChildItem (Join-Path $Root 'themes\*.json') | ForEach-Object { $_.BaseName }) -join ', ')"
+. (Join-Path $PSScriptRoot 'Theme.ps1')
+. (Join-Path $PSScriptRoot 'Colors.ps1')
+# each theme is an Omarchy theme folder: themes\<name>\colors.toml, backgrounds\, optional per-app files
+$ThemeDir = Join-Path $Root "themes\$Theme"
+if (-not (Test-Path (Join-Path $ThemeDir 'colors.toml'))) {
+  Write-Error "Theme not found: $ThemeDir. Available: $((Get-OmarchyThemes $Root | ForEach-Object { $_.name }) -join ', ')"
   exit 1
 }
-$T = Get-Content $ThemeFile -Raw | ConvertFrom-Json
-. (Join-Path $PSScriptRoot 'Colors.ps1')
+$T = Import-OmarchyTheme $ThemeDir
 $Muted = Get-Muted $T
 # names ignore case here, so a section writing $root would move the project folder for every section after it
-Set-Variable Root, T, Muted -Option ReadOnly
+Set-Variable Root, T, Muted, ThemeDir -Option ReadOnly
 # spaces too: -Apps a,b typed inside PowerShell arrives as "a b"
 $AppSet = @($Apps -split '[,\s]+' | ForEach-Object { $_.Trim().ToLower() } | Where-Object { $_ -ne '' })
 function Use-App($n) { return ($AppSet -contains 'all') -or ($AppSet -contains $n) }
@@ -49,7 +51,7 @@ function Set-JsoncTheme($path, $name) {
 }
 # Fills an Omarchy upstream template ({{ background }}, {{ color0 }}..{{ color15 }}, ...) from the theme palette.
 function Render-Template($name) {
-  $tpl = [IO.File]::ReadAllText((Join-Path $Root "upstream\_templates\$name"))
+  $tpl = [IO.File]::ReadAllText((Join-Path $Root "templates\$name"))
   $map = @{ background = $T.background; foreground = $T.foreground; accent = $T.accent; cursor = $T.cursor
     selection_background = $T.selectionBackground; selection_foreground = $T.selectionForeground }
   $ansi = 'black','red','green','yellow','blue','magenta','cyan','white'
@@ -298,12 +300,12 @@ public class OmarchyImmersive {
 # ---------- 4. Wallpaper ----------
 if (Use-App 'windows') {
 try {
-  # Omarchy's own art lives in wallpapers\<theme>\; themes without any keep the current wallpaper.
+  # Omarchy's own art lives in themes\<theme>\backgrounds\; themes without any keep the current wallpaper.
   # -Wallpaper <path> forces one image; -Wallpaper keep skips the wallpaper step entirely.
   if ($Wallpaper -eq "keep") { Write-Host "  Wallpaper kept as-is (-Wallpaper keep)" -ForegroundColor DarkGray }
   else {
   if ($Wallpaper -ne "" -and (Test-Path $Wallpaper)) { $wall = $Wallpaper }
-  else { $wall = Get-ChildItem (Join-Path $Root "wallpapers\$Theme") -File -ErrorAction SilentlyContinue | Sort-Object Name | Select-Object -First 1 -ExpandProperty FullName }
+  else { $wall = Get-ChildItem (Join-Path $ThemeDir 'backgrounds') -File -ErrorAction SilentlyContinue | Sort-Object Name | Select-Object -First 1 -ExpandProperty FullName }
   $style = "10"
   if ($Restore) { $wall = $B.wallpaper; $style = $O.wallpaperStyle }
   if ($wall -and (Test-Path $wall)) {
@@ -525,7 +527,7 @@ try {
 # while running, because Chromium overwrites Preferences on exit.
 $themeHex = $null
 if (-not $Restore) {
-  $upChromium = Join-Path $Root ("upstream\" + $Theme + "\chromium.theme")
+  $upChromium = Join-Path $ThemeDir 'chromium.theme'
   if (Test-Path $upChromium) { $rgb = (Get-Content $upChromium -Raw).Trim() }
   else { $rgb = (HexToRgb $T.background) -replace ';', ',' }
   $parts = ($rgb -split ',')
@@ -837,7 +839,7 @@ try {
     if ((Test-Path $lg) -and (Get-Content $lg -TotalCount 1) -eq $marker) { Remove-Item $lg; Write-Host "  lazygit theme removed" -ForegroundColor Green }
     else { Write-Host "  lazygit config isn't ours, left alone" -ForegroundColor DarkGray }
   } elseif (-not (Get-Command lazygit -ErrorAction SilentlyContinue)) {
-    Write-Host "  lazygit not installed, skipped (staged btop themes live in btop\)" -ForegroundColor DarkGray
+    Write-Host "  lazygit not installed, skipped (btop themes live in themes\<name>\btop.theme)" -ForegroundColor DarkGray
   } elseif ((Test-Path $lg) -and (Get-Content $lg -TotalCount 1) -ne $marker) {
     Write-Host "  lazygit has your own config, left alone" -ForegroundColor DarkGray
   } else {
@@ -922,15 +924,13 @@ try {
       Remove-Item (Join-Path $btThemes "omarchy-*.theme") -Force -ErrorAction SilentlyContinue
       $line = $orig
     } else {
-      # Omarchy's own btop theme when it has one, ours otherwise
-      $staged = Join-Path $Root "upstream\$Theme\btop.theme"
-      if (-not (Test-Path $staged)) { $staged = Join-Path $Root "btop\omarchy-$Theme.theme" }
-      if (-not (Test-Path $staged)) { Write-Host "  btop staged theme missing for $Theme, skipped" -ForegroundColor Yellow; $line = $null }
-      else {
-        Backup-File $btConf
-        Copy-Item $staged (Join-Path $btThemes "omarchy-$Theme.theme") -Force
-        $line = "color_theme = `"omarchy-$Theme`""
-      }
+      # the theme's own btop.theme, else Omarchy's template filled from the palette
+      $staged = Join-Path $ThemeDir 'btop.theme'
+      $btText = if (Test-Path $staged) { [IO.File]::ReadAllText($staged) } else { Render-Template 'btop.theme.tpl' }
+      Backup-File $btConf
+      New-Item $btThemes -ItemType Directory -Force | Out-Null
+      [IO.File]::WriteAllText((Join-Path (Convert-Path $btThemes) "omarchy-$Theme.theme"), $btText, (New-Object Text.UTF8Encoding $false))
+      $line = "color_theme = `"omarchy-$Theme`""
     }
     if ($line) {
       # only the theme line changes; btop owns the rest of the file
@@ -1038,7 +1038,7 @@ if (Use-App 'nvim') {
 try {
   # Same as Omarchy: the theme's neovim.lua is a LazyVim plugin spec dropped into lua\plugins.
   $nvPlugins = "$env:LOCALAPPDATA\nvim\lua\plugins"; $nvFile = Join-Path $nvPlugins 'omarchy-theme.lua'
-  $nvSrc = Join-Path $Root "upstream\$Theme\neovim.lua"
+  $nvSrc = Join-Path $ThemeDir 'neovim.lua'
   if (-not (Test-Path $nvPlugins)) { Write-Host "  Neovim: no LazyVim lua\plugins folder, skipped" -ForegroundColor DarkGray }
   elseif ($Restore -or -not (Test-Path $nvSrc)) {
     Remove-Item $nvFile -Force -ErrorAction SilentlyContinue

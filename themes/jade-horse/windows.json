@@ -1,0 +1,13 @@
+{
+  "backgroundDark": "#0f1e19",
+  "foregroundBright": "#f0faf4",
+  "extra": {
+    "border": "#2b5147",
+    "orange": "#d2ab8d"
+  },
+  "source": "Omarchy (omacom/omarchy/themes/jade-horse/colors.toml)",
+  "vscode": {
+    "extension": "",
+    "colorTheme": ""
+  }
+}

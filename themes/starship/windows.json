@@ -1,0 +1,13 @@
+{
+  "backgroundDark": "#161618",
+  "foregroundBright": "#ffffff",
+  "extra": {
+    "border": "#3a3a3c",
+    "orange": "#ff6a3d"
+  },
+  "source": "Omarchy (omacom/omarchy/themes/starship/colors.toml)",
+  "vscode": {
+    "extension": "",
+    "colorTheme": ""
+  }
+}

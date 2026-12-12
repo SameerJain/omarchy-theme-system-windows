@@ -1,0 +1,10 @@
+{
+  "backgroundDark": "#ede7e1",
+  "extra": {
+    "border": "#dfdad9",
+    "gutter": "#cecacd",
+    "orange": "#cf8057"
+  },
+  "displayName": "Rosé Pine",
+  "source": "Omarchy (omacom/omarchy/themes/rose-pine/colors.toml)"
+}

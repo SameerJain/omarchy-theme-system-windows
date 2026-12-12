@@ -9,14 +9,8 @@ $ThemesDir = Join-Path $Root "themes"
 $ApplyScript = Join-Path $Root "scripts\Set-OmarchyTheme.ps1"
 $LogDir = Join-Path $Root "logs"
 
-$ThemeFiles = Get-ChildItem (Join-Path $ThemesDir "*.json") | Sort-Object Name
-$Themes = @()
-foreach ($f in $ThemeFiles) {
-  try {
-    $j = Get-Content $f.FullName -Raw | ConvertFrom-Json
-    if ($j) { $Themes += $j }
-  } catch {}
-}
+. (Join-Path $Root "scripts\Theme.ps1")
+$Themes = @(Get-OmarchyThemes $Root)
 
 $AppDefs = @(
   @{ Key='terminal';  Label='Terminal';    Test={ Test-Path "$env:LOCALAPPDATA\Packages\Microsoft.WindowsTerminal_8wekyb3d8bbwe\LocalState\settings.json" } },
@@ -118,12 +112,18 @@ foreach ($a in $AppDefs) { try { $a.Found = [bool](& $a.Test) } catch { $a.Found
       </StackPanel>
       </ScrollViewer>
     </Grid>
-    <StackPanel Grid.Row="2" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,14,0,0">
+    <DockPanel Grid.Row="2" Margin="0,14,0,0">
+    <StackPanel DockPanel.Dock="Left" Orientation="Horizontal">
+      <TextBox x:Name="ThemeUrl" Width="260" Height="32" VerticalContentAlignment="Center" Background="#16161e" Foreground="#c0caf5" BorderBrush="#292e42" ToolTip="GitHub URL of an Omarchy theme"/>
+      <Button x:Name="BtnInstall" Content="Install theme" Width="100" Height="32" Margin="8,0,0,0" Background="#16161e" Foreground="#c0caf5" BorderBrush="#292e42"/>
+    </StackPanel>
+    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
       <Button x:Name="BtnApply" Content="Apply" Width="80" Height="32" Margin="0,0,8,0" Background="#7aa2f7" Foreground="#1a1b26" FontWeight="Bold"/>
       <Button x:Name="BtnRestart" Content="Apply + Restart apps" Width="150" Height="32" Margin="0,0,8,0" Background="#bb9af7" Foreground="#1a1b26" FontWeight="Bold"/>
       <Button x:Name="BtnUpdate" Content="Update" Width="80" Height="32" Margin="0,0,8,0" Background="#9ece6a" Foreground="#1a1b26" FontWeight="Bold"/>
       <Button x:Name="BtnClose" Content="Close" Width="80" Height="32" Background="#16161e" Foreground="#c0caf5" BorderBrush="#292e42"/>
     </StackPanel>
+    </DockPanel>
   </Grid>
 </Window>
 "@
@@ -151,6 +151,8 @@ $BtnApply = $win.FindName("BtnApply")
 $BtnRestart = $win.FindName("BtnRestart")
 $BtnUpdate = $win.FindName("BtnUpdate")
 $BtnClose = $win.FindName("BtnClose")
+$ThemeUrl = $win.FindName("ThemeUrl")
+$BtnInstall = $win.FindName("BtnInstall")
 
 $Shown = @()
 $NormalLabel = "<< Normal (pre-Omarchy look)"
@@ -160,8 +162,10 @@ function Refresh-List {
   [void]$ThemeList.Items.Add([pscustomobject]@{ Label=$NormalLabel; Preview=$null; CardBg='#20212e'; CardFg='#c0caf5' })
   $script:Shown += $null
   foreach ($t in $Themes) {
-    $preview = Join-Path $Root "wallpapers\$($t.name)\omarchy.png"
-    if (-not (Test-Path $preview)) { $preview = (Get-ChildItem (Join-Path $Root "wallpapers\$($t.name)") -File -ErrorAction SilentlyContinue | Select-Object -First 1 -ExpandProperty FullName) }
+    # Omarchy's preview.png, else the theme's first background
+    $preview = Join-Path $ThemesDir "$($t.name)\preview.png"
+    if (-not (Test-Path $preview)) { $preview = Join-Path $ThemesDir "$($t.name)\backgrounds\omarchy.png" }
+    if (-not (Test-Path $preview)) { $preview = (Get-ChildItem (Join-Path $ThemesDir "$($t.name)\backgrounds") -File -ErrorAction SilentlyContinue | Sort-Object Name | Select-Object -First 1 -ExpandProperty FullName) }
     [void]$ThemeList.Items.Add([pscustomobject]@{ Label=$t.displayName; Preview=$preview; CardBg=$t.background; CardFg=$t.foregroundBright })
     $script:Shown += $t
   }
@@ -171,7 +175,7 @@ function Refresh-List {
 function Get-Wallpapers($t) {
   $files = @()
   if ($t) {
-    $td = Join-Path $Root "wallpapers\$($t.name)"
+    $td = Join-Path $ThemesDir "$($t.name)\backgrounds"
     if (Test-Path $td) { $files += Get-ChildItem $td -File | Sort-Object Name | ForEach-Object { $_.FullName } }
   }
   $pic = Join-Path ([Environment]::GetFolderPath('MyPictures')) "Wallpapers"
@@ -282,7 +286,7 @@ function Show-Theme($t) {
   # wallpapers for this theme: theme art first, then the user's own pictures
   foreach ($p in Get-Wallpapers $t) {
     $label = Split-Path $p -Leaf
-    if ($p -like "$Root\wallpapers\*") { $label = "[Omarchy] $label" }
+    if ($p -like "$ThemesDir\*") { $label = "[Omarchy] $label" }
     [void]$WallBox.Items.Add($label)
     $script:WallPaths += $p
   }
@@ -362,6 +366,18 @@ $BtnUpdate.Add_Click({
     Start-Process powershell -WindowStyle Hidden -ArgumentList @('-NoProfile','-ExecutionPolicy','Bypass','-File',"$Root\scripts\Update-OmarchyThemePicker.ps1",'-Restart')
     $win.Close()
   } catch { $Status.Text = "Update failed: $_" }
+})
+$BtnInstall.Add_Click({
+  $url = $ThemeUrl.Text.Trim()
+  if (-not $url) { $Status.Text = "Paste the GitHub URL of an Omarchy theme first."; return }
+  $Status.Text = "Installing theme from $url..."
+  $out = & powershell -NoProfile -ExecutionPolicy Bypass -File "$Root\scripts\Install-OmarchyTheme.ps1" -Url $url 2>&1 | Out-String
+  $LogBox.Text = $out
+  if ($LASTEXITCODE -ne 0) { $Status.Text = "Install failed, see the log below."; return }
+  $script:Themes = @(Get-OmarchyThemes $Root)
+  Refresh-List
+  $ThemeUrl.Text = ""
+  $Status.Text = "Theme installed. It's in the list now."
 })
 $BtnClose.Add_Click({ $win.Close() })
 

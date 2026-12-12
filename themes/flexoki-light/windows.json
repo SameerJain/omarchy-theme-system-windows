@@ -1,0 +1,11 @@
+{
+  "backgroundDark": "#f2efe4",
+  "extra": {
+    "border": "#CECDC3",
+    "gutter": "#B7B5AC",
+    "orange": "#d0772b",
+    "purple": "#CE5D97",
+    "teal": "#3AA99F"
+  },
+  "source": "Omarchy (omacom/omarchy/themes/flexoki-light/colors.toml)"
+}

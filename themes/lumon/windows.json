@@ -1,0 +1,9 @@
+{
+  "backgroundDark": "#101b21",
+  "foregroundBright": "#f2fcff",
+  "extra": {
+    "border": "#243d56",
+    "orange": "#8bc9eb"
+  },
+  "source": "Omarchy (omacom/omarchy/themes/lumon/colors.toml)"
+}
