@@ -1,7 +1,7 @@
 # Sourced by scripts\Set-OmarchyTheme.ps1, which provides $T, $Restore, $O, $B and the helpers.
 # ---------- Zen Browser + Firefox (userChrome.css) ----------
 # Firefox-based chrome is controlled by userChrome.css, not Chromium policy; Zen's sidebar selectors are inert in Firefox.
-foreach ($fx in @(@{ App='zen'; Label='Zen Browser'; Dir="$env:APPDATA\zen" }, @{ App='firefox'; Label='Firefox'; Dir="$env:APPDATA\Mozilla\Firefox" })) {
+foreach ($fx in @(@{ App='zen'; Label='Zen Browser'; Dir="$env:APPDATA\zen" }, @{ App='firefox'; Label='Firefox'; Dir="$env:APPDATA\Mozilla\Firefox" }, @{ App='thunderbird'; Label='Thunderbird'; Dir="$env:APPDATA\Thunderbird" })) {
 if (-not (Use-App $fx.App)) { continue }
 try {
   $zenRoot = $fx.Dir; $label = $fx.Label
@@ -47,6 +47,7 @@ try {
           ".tabbrowser-tab[selected], .tabbrowser-tab[visuallyselected] { background: var(--omarchy-selection) !important; color: var(--omarchy-fg) !important; }",
           ".tabbrowser-tab[selected] .tab-label, .tabbrowser-tab[visuallyselected] .tab-label, #zen-sidebar-top-buttons toolbarbutton:hover { color: var(--omarchy-accent) !important; }",
           "#urlbar, #searchbar, .urlbar-input-container { background: var(--omarchy-bg-dark) !important; color: var(--omarchy-fg) !important; border-color: var(--omarchy-selection) !important; }",
+          "#unifiedToolbar, #spacesToolbar, #folderPane, #threadPane, #messengerBody { background: var(--omarchy-bg-dark) !important; color: var(--omarchy-fg) !important; }",
           "#statuspanel-label { background: var(--omarchy-bg-dark) !important; color: var(--omarchy-fg) !important; border-color: var(--omarchy-accent) !important; }", $end) -join "`r`n"
         [IO.File]::WriteAllText($cssPath, ($css + $block + "`r`n"), (New-Object Text.UTF8Encoding $false))
         $ptext = [IO.File]::ReadAllText($prefsPath); $pref = 'user_pref("toolkit.legacyUserProfileCustomizations.stylesheets", true);'

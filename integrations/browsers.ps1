@@ -17,7 +17,8 @@ if (-not $Restore) {
 $needAdmin = @()
 foreach ($br in @(
   @{ App='chrome'; Proc='chrome'; Pref="$env:LOCALAPPDATA\Google\Chrome\User Data\Default\Preferences"; Key='HKCU:\SOFTWARE\Policies\Google\Chrome'; Label='Chrome' },
-  @{ App='edge'; Proc='msedge'; Pref="$env:LOCALAPPDATA\Microsoft\Edge\User Data\Default\Preferences"; Key='HKCU:\SOFTWARE\Policies\Microsoft\Edge'; Label='Edge' }
+  @{ App='edge'; Proc='msedge'; Pref="$env:LOCALAPPDATA\Microsoft\Edge\User Data\Default\Preferences"; Key='HKCU:\SOFTWARE\Policies\Microsoft\Edge'; Label='Edge' },
+  @{ App='brave'; Proc='brave'; Pref="$env:LOCALAPPDATA\BraveSoftware\Brave-Browser\User Data\Default\Preferences"; Key='HKCU:\SOFTWARE\Policies\BraveSoftware\Brave'; Label='Brave' }
 )) {
   if (-not (Use-App $br.App)) { continue }
   try {

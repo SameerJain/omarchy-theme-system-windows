@@ -76,6 +76,7 @@ function Save-Baseline {
     observedOriginals = [ordered]@{
       vscodeTheme = $vsTheme
       cursorTheme = $cuTheme
+      officeUiTheme = Get-Reg "HKCU:\SOFTWARE\Microsoft\Office\16.0\Common" 'UI Theme' $null
       defaultAccentDword = "0x{0:X8}" -f (Get-Reg $dwm 'AccentColor' (0xFFD47800))
       appsUseLightTheme = Get-Reg $per 'AppsUseLightTheme' 1
       systemUsesLightTheme = Get-Reg $per 'SystemUsesLightTheme' 0

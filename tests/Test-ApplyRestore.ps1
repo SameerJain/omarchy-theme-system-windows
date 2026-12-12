@@ -4,8 +4,9 @@ param([string]$Theme = 'nord', [string]$Other = 'catppuccin-latte')
 $ErrorActionPreference = 'Stop'
 $Root = Split-Path -Parent $PSScriptRoot
 $Sandbox = Join-Path ([IO.Path]::GetTempPath()) "omarchy-test-$([guid]::NewGuid().ToString('N').Substring(0,8))"
-$Reformatted = 'appearance.json', 'app.json'
-$Apps = 'vscode,cursor,obsidian,firefox,zen,alacritty,wezterm,nvim'
+# Obsidian and Vencord rewrite their own JSON layout, so those files compare by content, not bytes
+$Reformatted = '\\(appearance|app)\.json$|\\Vencord\\settings\\settings\.json$'
+$Apps = 'vscode,cursor,obsidian,firefox,zen,alacritty,wezterm,nvim,discord'
 
 $files = [ordered]@{
   'AppData\Code\User\settings.json' = "{`n  // my settings`n  `"editor.fontSize`": 14,`n  `"workbench.colorTheme`": `"Monokai`",`n  `"workbench.colorCustomizations`": { `"editor.background`": `"#000000`" },`n}`n"
@@ -20,13 +21,13 @@ $files = [ordered]@{
   'AppData\alacritty\alacritty.toml' = "[window]`nopacity = 0.9`n"
   'Home\.config\wezterm\wezterm.lua' = "return {}`n"
   'LocalAppData\nvim\lua\plugins\mine.lua' = "return {}`n"
+  'AppData\Vencord\settings\settings.json' = '{"autoUpdate": true, "enabledThemes": ["mine.css"], "plugins": {"ClientTheme": {"enabled": false, "color": "313338"}, "Other": {"enabled": true}}}'
 }
 
 function Snapshot {
   $h = @{}
   Get-ChildItem $Sandbox -Recurse -File -Force | Where-Object { $_.Name -notlike '*.bak-omarchy' } | ForEach-Object {
-    # Obsidian rewrites its own JSON layout, so those files compare by content, not bytes
-    $h[$_.FullName.Substring($Sandbox.Length)] = if ($_.Name -in $Reformatted) { Get-Content $_.FullName -Raw | ConvertFrom-Json | ConvertTo-Json -Compress -Depth 20 } else { (Get-FileHash $_.FullName).Hash }
+    $h[$_.FullName.Substring($Sandbox.Length)] = if (($_.FullName -replace '/', '\') -match $Reformatted) { Get-Content $_.FullName -Raw | ConvertFrom-Json | ConvertTo-Json -Compress -Depth 20 } else { (Get-FileHash $_.FullName).Hash }
   }
   return $h
 }
