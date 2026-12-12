@@ -9,12 +9,13 @@ from that checkout.
 ```powershell
 git clone https://github.com/SameerJain/omarchy-theme-system-windows.git
 cd omarchy-theme-system-windows
-.\Launch-Picker.vbs
+dotnet publish app\OmarchyThemeSystem.csproj -c Release -r win-x64 --self-contained false -o dist
+dist\OmarchyThemeSystem.exe
 ```
 
-The desktop shortcut uses `Ctrl+Alt+O`. It targets `wscript.exe`, so the app
-opens as a GUI without a terminal window. If you create your own shortcut,
-point it at `Launch-Picker.vbs`.
+The desktop shortcut uses `Ctrl+Alt+O` and targets the native GUI launcher, so
+the app opens without a terminal window. For a source checkout, use
+`Launch-Picker.vbs` or build the launcher with `dotnet publish`.
 The picker’s **Update** button runs a fast-forward-only Git update and relaunches
 the app. It never overwrites machine-local restore data or logs.
 
@@ -26,7 +27,9 @@ everything below. Palettes are Omarchy's own (`omacom/omarchy` quattro branch).
 Active now: **Tokyo Night**.
 
 ## Picker (graphical)
-- Double-click `Launch-Picker.vbs`, or Desktop shortcut **Omarchy Theme System for Windows** (`Ctrl+Alt+O`), or:
+- Double-click `dist\OmarchyThemeSystem.exe`, or use the Desktop shortcut
+  **Omarchy Theme System for Windows** (`Ctrl+Alt+O`), or run `Launch-Picker.vbs`
+  from a source checkout.
 ```powershell
 powershell -ExecutionPolicy Bypass -File "$HOME\omarchy-theme-system-windows\picker\OmarchyPicker.ps1"
 ```
@@ -147,6 +150,7 @@ omarchy-theme-system-windows/
   upstream/    Omarchy's own per-theme files (btop, vscode, chromium, colors)
   logs/        per-run transcripts
   Launch-Picker.bat   README.md   LICENSE
+  app/                # native WinExe launcher source
 ```
 
 ## Tiling desktop (Omarchy keys)

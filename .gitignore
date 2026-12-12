@@ -1,5 +1,6 @@
 # Runtime output and machine-local backups
 logs/
+dist/
 *.bak-omarchy
 *.bak-claude
 
