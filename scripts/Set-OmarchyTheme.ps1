@@ -578,13 +578,14 @@ if ($needAdmin.Count) {
   }
 }
 
-# ---------- 13. Zen Browser (Firefox chrome + sidebars) ----------
-# Zen's distinctive side UI is controlled by userChrome.css, not Chromium policy.
-if (Use-App 'zen') {
+# ---------- 13. Zen Browser + Firefox (userChrome.css) ----------
+# Firefox-based chrome is controlled by userChrome.css, not Chromium policy; Zen's sidebar selectors are inert in Firefox.
+foreach ($fx in @(@{ App='zen'; Label='Zen Browser'; Dir="$env:APPDATA\zen" }, @{ App='firefox'; Label='Firefox'; Dir="$env:APPDATA\Mozilla\Firefox" })) {
+if (-not (Use-App $fx.App)) { continue }
 try {
-  $zenRoot = "$env:APPDATA\zen"
+  $zenRoot = $fx.Dir; $label = $fx.Label
   $profilesIni = Join-Path $zenRoot "profiles.ini"
-  if (-not (Test-Path $profilesIni)) { Write-Host "  Zen Browser not found, skipped" -ForegroundColor DarkGray }
+  if (-not (Test-Path $profilesIni)) { Write-Host "  $label not found, skipped" -ForegroundColor DarkGray }
   else {
     $ini = Get-Content $profilesIni; $profiles = @()
     for ($i = 0; $i -lt $ini.Count; $i++) {
@@ -598,11 +599,11 @@ try {
     foreach ($profile in ($profiles | Select-Object -Unique)) {
       $chrome = Join-Path $profile 'chrome'; $cssPath = Join-Path $chrome 'userChrome.css'; $prefsPath = Join-Path $profile 'prefs.js'
       New-Item $chrome -ItemType Directory -Force | Out-Null
-      $start = '/* >>> Omarchy Theme Picker Windows: Zen Browser >>> */'; $end = '/* <<< Omarchy Theme Picker Windows: Zen Browser <<< */'
+      $start = "/* >>> Omarchy Theme Picker Windows: $label >>> */"; $end = "/* <<< Omarchy Theme Picker Windows: $label <<< */"; $markerRx = '(?s)' + [regex]::Escape($start) + '.*?' + [regex]::Escape($end)
       $css = if (Test-Path $cssPath) { [IO.File]::ReadAllText($cssPath) } else { '' }
       if ($Restore) {
         if ($css -match [regex]::Escape($start)) {
-          $css = [regex]::Replace($css, '(?s)\/\* >>> Omarchy Theme Picker Windows: Zen Browser >>> \*\/.*?\/\* <<< Omarchy Theme Picker Windows: Zen Browser <<< \*\/\r?\n?', '')
+          $css = [regex]::Replace($css, $markerRx + '\r?\n?', '')
           [IO.File]::WriteAllText($cssPath, $css.TrimStart(), (New-Object Text.UTF8Encoding $false))
         }
         if (Test-Path "$prefsPath.bak-omarchy") {
@@ -611,10 +612,10 @@ try {
           if ($old) { $ptext = $ptext.TrimEnd() + "`r`n" + $old + "`r`n" }
           [IO.File]::WriteAllText($prefsPath, $ptext, (New-Object Text.UTF8Encoding $false))
         }
-        Write-Host "  Zen Browser -> Omarchy chrome removed ($profile)" -ForegroundColor Green
+        Write-Host "  $label -> Omarchy chrome removed ($profile)" -ForegroundColor Green
       } else {
         Backup-File $cssPath; Backup-File $prefsPath
-        $css = [regex]::Replace($css, '(?s)\/\* >>> Omarchy Theme Picker Windows: Zen Browser >>> \*\/.*?\/\* <<< Omarchy Theme Picker Windows: Zen Browser <<< \*\/', '').TrimEnd()
+        $css = [regex]::Replace($css, $markerRx, '').TrimEnd()
         $block = @($start,
           ":root { --omarchy-bg: $($T.background); --omarchy-bg-dark: $($T.backgroundDark); --omarchy-fg: $($T.foregroundBright); --omarchy-accent: $($T.accent); --omarchy-selection: $($T.selectionBackground); }",
           "#navigator-toolbox, #zen-sidebar-top-buttons, #zen-tabs-wrapper, #sidebar-box, #sidebar-header, #sidebar-search-container { background: var(--omarchy-bg-dark) !important; color: var(--omarchy-fg) !important; }",
@@ -628,19 +629,72 @@ try {
         if ($ptext -notmatch '(?m)^user_pref\("toolkit\.legacyUserProfileCustomizations\.stylesheets"') { $ptext = $ptext.TrimEnd() + "`r`n" + $pref + "`r`n" }
         else { $ptext = $ptext -replace '(?m)^user_pref\("toolkit\.legacyUserProfileCustomizations\.stylesheets",\s*[^;]+\);', $pref }
         [IO.File]::WriteAllText($prefsPath, $ptext, (New-Object Text.UTF8Encoding $false))
-        Write-Host "  Zen Browser -> $($T.displayName) chrome + sidebars ($profile)" -ForegroundColor Green
+        Write-Host "  $label -> $($T.displayName) chrome ($profile)" -ForegroundColor Green
       }
     }
-    if (-not $Restore) { Write-Host "  Zen Browser: restart required to load userChrome.css" -ForegroundColor Yellow }
+    if (-not $Restore) { Write-Host "  ${label}: restart required to load userChrome.css" -ForegroundColor Yellow }
   }
-} catch { Write-Warning "Zen Browser failed: $_" }
+} catch { Write-Warning "$label failed: $_" }
+}
+
+# ---------- 13b. Alacritty + WezTerm (palette files) ----------
+$ansi = @($T.black, $T.red, $T.green, $T.yellow, $T.blue, $T.magenta, $T.cyan, $T.white)
+$brights = @($T.brightBlack, $T.brightRed, $T.brightGreen, $T.brightYellow, $T.brightBlue, $T.brightMagenta, $T.brightCyan, $T.brightWhite)
+$utf8 = New-Object Text.UTF8Encoding $false
+if (Use-App 'alacritty') {
+try {
+  $alaDir = "$env:APPDATA\alacritty"; $alaCfg = Join-Path $alaDir 'alacritty.toml'; $alaTheme = Join-Path $alaDir 'omarchy.toml'
+  $importLine = 'import = ["omarchy.toml"] # Omarchy'
+  if (-not (Test-Path $alaDir)) { Write-Host "  Alacritty not found, skipped" -ForegroundColor DarkGray }
+  elseif ($Restore) {
+    if (Test-Path $alaCfg) { [IO.File]::WriteAllText($alaCfg, ([IO.File]::ReadAllText($alaCfg) -replace '(?m)^import = \["omarchy\.toml"\] # Omarchy\r?\n?', ''), $utf8) }
+    Remove-Item $alaTheme -Force -ErrorAction SilentlyContinue
+    Write-Host "  Alacritty -> Omarchy colors removed" -ForegroundColor Green
+  } else {
+    $names = 'black','red','green','yellow','blue','magenta','cyan','white'
+    $toml = @("# created by Omarchy for Windows: $($T.displayName)",
+      '[colors.primary]', "background = `"$($T.background)`"", "foreground = `"$($T.foreground)`"",
+      '[colors.cursor]', "text = `"$($T.background)`"", "cursor = `"$($T.cursor)`"",
+      '[colors.selection]', "text = `"$($T.selectionForeground)`"", "background = `"$($T.selectionBackground)`"", '[colors.normal]')
+    for ($i = 0; $i -lt 8; $i++) { $toml += "$($names[$i]) = `"$($ansi[$i])`"" }
+    $toml += '[colors.bright]'
+    for ($i = 0; $i -lt 8; $i++) { $toml += "$($names[$i]) = `"$($brights[$i])`"" }
+    [IO.File]::WriteAllLines($alaTheme, [string[]]$toml, $utf8)
+    $cfg = if (Test-Path $alaCfg) { [IO.File]::ReadAllText($alaCfg) } else { '' }
+    if ($cfg -match 'omarchy\.toml') { }
+    elseif ($cfg -match '(?m)^\s*import\s*=') { Write-Host "  Alacritty: add `"omarchy.toml`" to your existing import list" -ForegroundColor Yellow }
+    else { Backup-File $alaCfg; [IO.File]::WriteAllText($alaCfg, ($importLine + "`r`n" + $cfg), $utf8) }
+    Write-Host "  Alacritty -> $($T.displayName) ($alaTheme)" -ForegroundColor Green
+  }
+} catch { Write-Warning "Alacritty failed: $_" }
+}
+if (Use-App 'wezterm') {
+try {
+  $wezDir = "$env:USERPROFILE\.config\wezterm"; $wezScheme = Join-Path $wezDir 'colors\Omarchy.toml'
+  if (-not ((Test-Path $wezDir) -or (Test-Path "$env:USERPROFILE\.wezterm.lua"))) { Write-Host "  WezTerm not found, skipped" -ForegroundColor DarkGray }
+  elseif ($Restore) {
+    Write-Host "  WezTerm: set color_scheme in your wezterm.lua back to your own (Omarchy scheme file left in place)" -ForegroundColor Yellow
+  } else {
+    New-Item (Split-Path $wezScheme) -ItemType Directory -Force | Out-Null
+    $toml = @("# created by Omarchy for Windows: $($T.displayName)", '[colors]',
+      "foreground = `"$($T.foreground)`"", "background = `"$($T.background)`"",
+      "cursor_bg = `"$($T.cursor)`"", "cursor_border = `"$($T.cursor)`"", "cursor_fg = `"$($T.background)`"",
+      "selection_bg = `"$($T.selectionBackground)`"", "selection_fg = `"$($T.selectionForeground)`"",
+      ('ansi = [' + (($ansi | ForEach-Object { "`"$_`"" }) -join ', ') + ']'),
+      ('brights = [' + (($brights | ForEach-Object { "`"$_`"" }) -join ', ') + ']'),
+      '[metadata]', 'name = "Omarchy"')
+    [IO.File]::WriteAllLines($wezScheme, [string[]]$toml, $utf8)
+    Write-Host "  WezTerm -> $($T.displayName) scheme 'Omarchy' (set config.color_scheme = 'Omarchy' once; it reloads on change)" -ForegroundColor Green
+  }
+} catch { Write-Warning "WezTerm failed: $_" }
 }
 
 # ---------- 14. Starship prompt palette ----------
 if (Use-App 'discord') {
 try {
   $discordDirs = @("$env:APPDATA\Vencord\themes", "$env:APPDATA\BetterDiscord\themes") | Where-Object { Test-Path $_ }
-  if (-not $discordDirs) { $discordDirs = @(Join-Path $Root 'integrations\discord\generated'); New-Item $discordDirs[0] -ItemType Directory -Force | Out-Null }
+  $staged = -not $discordDirs
+  if ($staged) { $discordDirs = @(Join-Path $Root 'integrations\discord\generated'); New-Item $discordDirs[0] -ItemType Directory -Force | Out-Null }
   foreach ($dir in $discordDirs) {
     $cssPath = Join-Path $dir "omarchy-$Theme.css"
     if ($Restore) { Remove-Item (Join-Path $dir 'omarchy-*.css') -Force -ErrorAction SilentlyContinue; continue }
@@ -649,6 +703,11 @@ try {
     [IO.File]::WriteAllLines($cssPath, [string[]]$css)
     Write-Host "  Discord theme plugin -> $cssPath" -ForegroundColor Green
   }
+  if ($staged -and -not $Restore) {
+    Write-Host "  Discord: install Vencord (https://vencord.dev/download) or BetterDiscord (https://betterdiscord.app), re-apply, then enable omarchy-$Theme in Settings > Themes" -ForegroundColor Yellow
+    # only when Discord was ticked on purpose, so a plain -Apps all run doesn't pop a window
+    if ($AppSet -contains 'discord') { Start-Process explorer.exe $discordDirs[0] }
+  } elseif (-not $Restore) { Write-Host "  Discord: enable omarchy-$Theme in Settings > Themes" -ForegroundColor Yellow }
 } catch { Write-Warning "Discord theme plugin failed: $_" }
 }
 

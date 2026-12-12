@@ -6,6 +6,11 @@ from that checkout.
 
 ## Install
 
+Download `OmarchyThemeSystem-win-x64.zip` from the
+[latest release](https://github.com/SameerJain/omarchy-theme-system-windows/releases/latest),
+extract it anywhere, and run `dist\OmarchyThemeSystem.exe` (needs the .NET 8
+Desktop Runtime). Or build from source:
+
 ```powershell
 git clone https://github.com/SameerJain/omarchy-theme-system-windows.git
 cd omarchy-theme-system-windows
@@ -16,12 +21,12 @@ dist\OmarchyThemeSystem.exe
 The desktop shortcut uses `Ctrl+Alt+O` and targets the native GUI launcher, so
 the app opens without a terminal window. For a source checkout, use
 `Launch-Picker.vbs` or build the launcher with `dotnet publish`.
-The picker’s **Update** button runs a fast-forward-only Git update and relaunches
-the app. It never overwrites machine-local restore data or logs.
+The picker’s **Update** button runs a fast-forward-only Git update for a clone,
+or downloads the latest release zip for a release install, then relaunches the
+app. It never overwrites machine-local restore data or logs.
 
-Every push to `main` also builds a Windows artifact through GitHub Actions. The
-artifact contains the native launcher; the repository checkout remains the
-source of the picker scripts, themes, and integrations.
+Pushing a `v*` tag builds the launcher, packages it with the picker, scripts,
+and themes, and publishes the zip as a GitHub Release.
 
 ![Omarchy Theme System for Windows picker](screenshots/picker.png)
 
@@ -76,8 +81,16 @@ powershell -ExecutionPolicy Bypass -File "$HOME\omarchy-theme-system-windows\scr
 - **Zen Browser** — writes a backed-up `userChrome.css` block that themes Zen's
   sidebars, tab strip, URL bar, toolbar, selection, and status panel. Restart
   Zen after applying so Firefox chrome reloads the stylesheet.
+- **Firefox** — same backed-up `userChrome.css` block as Zen, for every
+  Firefox profile. Restart Firefox after applying.
+- **Alacritty** — writes `omarchy.toml` next to `alacritty.toml` and adds an
+  `import` line (or asks you to add it if you already import other files).
+- **WezTerm** — writes an `Omarchy` color scheme to `~/.config/wezterm/colors`.
+  Set `config.color_scheme = 'Omarchy'` once; later applies update it live.
 - **Discord** — generates a per-theme Vencord/BetterDiscord CSS theme when one
-  of those theme directories exists, or stages it under `integrations\discord\generated`.
+  of those theme directories exists, then enable it in Settings > Themes. With
+  neither installed it stages the CSS under `integrations\discord\generated`,
+  opens that folder, and links the Vencord and BetterDiscord downloads.
 - **Starship** — `[palettes.omarchy]` generated from the palette, `palette`
   set at the top of the file where TOML reads it.
 - **Console** — classic `cmd`/PS 5.1 palette slots recolored (slots 0/7 take
