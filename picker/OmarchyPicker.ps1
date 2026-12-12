@@ -1,4 +1,4 @@
-# Omarchy for Windows - graphical theme picker v2 (WPF, no dependencies)
+# Omarchy Theme Picker Windows - graphical theme picker v2 (WPF, no dependencies)
 # Features: live self-theming, search, per-app toggles with install detection,
 # terminal/editor/browser preview, apply log.
 Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase
@@ -47,7 +47,7 @@ foreach ($a in $AppDefs) { try { $a.Found = [bool](& $a.Test) } catch { $a.Found
 [xml]$xaml = @"
 <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="Omarchy for Windows" Width="920" Height="680"
+        Title="Omarchy Theme Picker Windows" Width="920" Height="680"
         Background="#1a1b26" Foreground="#c0caf5" WindowStartupLocation="CenterScreen">
   <Grid Margin="16">
     <Grid.RowDefinitions>
@@ -56,7 +56,7 @@ foreach ($a in $AppDefs) { try { $a.Found = [bool](& $a.Test) } catch { $a.Found
       <RowDefinition Height="Auto"/>
     </Grid.RowDefinitions>
     <StackPanel Grid.Row="0" Orientation="Vertical" Margin="0,0,0,12">
-      <TextBlock Text="Omarchy for Windows" FontSize="22" FontWeight="Bold"/>
+      <TextBlock Text="Omarchy Theme Picker Windows" FontSize="22" FontWeight="Bold"/>
       <TextBlock Text="24 themes. Tick the apps to theme, Apply, done. Chrome/Edge toolbar colors ask Windows for admin once when they change." FontSize="12" Foreground="#787c99" TextWrapping="Wrap"/>
       <TextBox x:Name="SearchBox" Margin="0,8,0,0" Height="28" Background="#16161e" Foreground="#c0caf5" BorderBrush="#292e42" FontSize="13"/>
     </StackPanel>

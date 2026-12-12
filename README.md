@@ -1,4 +1,4 @@
-# Omarchy for Windows — whole PC
+# Omarchy Theme Picker Windows
 
 An Omarchy-inspired Windows theme picker. It is a PowerShell/WPF utility with
 no third-party runtime dependency; clone it anywhere and launch the picker
