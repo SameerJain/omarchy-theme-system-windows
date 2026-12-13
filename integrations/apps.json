@@ -1,5 +1,11 @@
 [
   {
+    "key": "windows",
+    "label": "Windows+wallpaper",
+    "file": "windows.ps1",
+    "detect": "$true"
+  },
+  {
     "key": "terminal",
     "label": "Terminal",
     "file": "terminal.ps1",
@@ -12,40 +18,10 @@
     "detect": "Test-Path \"$env:APPDATA\\Code\\User\\settings.json\""
   },
   {
-    "key": "windows",
-    "label": "Windows+wallpaper",
-    "file": "windows.ps1",
-    "detect": "$true"
-  },
-  {
-    "key": "flow",
-    "label": "Flow Launcher",
-    "file": "flow.ps1",
-    "detect": "Test-Path \"$env:APPDATA\\FlowLauncher\\Settings\\Settings.json\""
-  },
-  {
     "key": "cursor",
     "label": "Cursor",
     "file": "cursor.ps1",
     "detect": "Test-Path \"$env:APPDATA\\Cursor\\User\\settings.json\""
-  },
-  {
-    "key": "powertoys",
-    "label": "PowerToys",
-    "file": "powertoys.ps1",
-    "detect": "Test-Path \"$env:LOCALAPPDATA\\Microsoft\\PowerToys\\settings.json\""
-  },
-  {
-    "key": "shell",
-    "label": "Shell prompt",
-    "file": "shell.ps1",
-    "detect": "$true"
-  },
-  {
-    "key": "obsidian",
-    "label": "Obsidian",
-    "file": "obsidian.ps1",
-    "detect": "Test-Path \"$env:APPDATA\\obsidian\\obsidian.json\""
   },
   {
     "key": "chrome",
@@ -76,6 +52,13 @@
     "note": "Recolors open windows live. Windows asks for admin the first time only"
   },
   {
+    "key": "discord",
+    "label": "Discord (Vencord/BetterDiscord)",
+    "file": "discord.ps1",
+    "detect": "(Test-Path \"$env:APPDATA\\Vencord\") -or (Test-Path \"$env:APPDATA\\vesktop\") -or (Test-Path \"$env:APPDATA\\Equicord\") -or (Test-Path \"$env:APPDATA\\BetterDiscord\")",
+    "note": "Uses Vencord's ClientTheme (Discord's own Nitro themes are account-only). Discord restarts once on the first apply, then updates live."
+  },
+  {
     "key": "zen",
     "label": "Zen Browser",
     "file": "firefox.ps1",
@@ -97,6 +80,24 @@
     "note": "Restart Thunderbird to load userChrome.css"
   },
   {
+    "key": "console",
+    "label": "Console colors",
+    "file": "console.ps1",
+    "detect": "$true"
+  },
+  {
+    "key": "shell",
+    "label": "Shell prompt",
+    "file": "shell.ps1",
+    "detect": "$true"
+  },
+  {
+    "key": "starship",
+    "label": "Starship",
+    "file": "starship.ps1",
+    "detect": "Test-Path \"$env:USERPROFILE\\.config\\starship.toml\""
+  },
+  {
     "key": "alacritty",
     "label": "Alacritty",
     "file": "alacritty.ps1",
@@ -110,36 +111,23 @@
     "note": "Set config.color_scheme = 'Omarchy' once"
   },
   {
-    "key": "discord",
-    "label": "Discord (Vencord/BetterDiscord)",
-    "file": "discord.ps1",
-    "detect": "(Test-Path \"$env:APPDATA\\Vencord\") -or (Test-Path \"$env:APPDATA\\vesktop\") -or (Test-Path \"$env:APPDATA\\Equicord\") -or (Test-Path \"$env:APPDATA\\BetterDiscord\")",
-    "note": "Uses Vencord's ClientTheme (Discord's own Nitro themes are account-only). Discord restarts once on the first apply, then updates live."
+    "key": "cli",
+    "label": "CLI (bat/delta/fzf/eza)",
+    "file": "cli.ps1",
+    "detect": "[bool](Get-Command bat -ErrorAction SilentlyContinue)"
   },
   {
-    "key": "spotify",
-    "label": "Spotify (Spicetify)",
-    "file": "spotify.ps1",
-    "detect": "[bool](Get-Command spicetify -ErrorAction SilentlyContinue)",
-    "note": "Needs Spicetify; runs spicetify apply"
+    "key": "btop",
+    "label": "btop",
+    "file": "btop.ps1",
+    "detect": "[bool](Get-Command btop -ErrorAction SilentlyContinue)"
   },
   {
-    "key": "starship",
-    "label": "Starship",
-    "file": "starship.ps1",
-    "detect": "Test-Path \"$env:USERPROFILE\\.config\\starship.toml\""
-  },
-  {
-    "key": "console",
-    "label": "Console colors",
-    "file": "console.ps1",
-    "detect": "$true"
-  },
-  {
-    "key": "icons",
-    "label": "Desktop + folder icons",
-    "file": "icons.ps1",
-    "detect": "$true"
+    "key": "nvim",
+    "label": "Neovim",
+    "file": "nvim.ps1",
+    "detect": "Test-Path \"$env:LOCALAPPDATA\\nvim\\lua\\plugins\"",
+    "note": "LazyVim config"
   },
   {
     "key": "extras",
@@ -154,23 +142,10 @@
     "detect": "[bool](Get-Command opencode -ErrorAction SilentlyContinue)"
   },
   {
-    "key": "btop",
-    "label": "btop",
-    "file": "btop.ps1",
-    "detect": "[bool](Get-Command btop -ErrorAction SilentlyContinue)"
-  },
-  {
-    "key": "cli",
-    "label": "CLI (bat/delta/fzf/eza)",
-    "file": "cli.ps1",
-    "detect": "[bool](Get-Command bat -ErrorAction SilentlyContinue)"
-  },
-  {
-    "key": "nvim",
-    "label": "Neovim",
-    "file": "nvim.ps1",
-    "detect": "Test-Path \"$env:LOCALAPPDATA\\nvim\\lua\\plugins\"",
-    "note": "LazyVim config"
+    "key": "powertoys",
+    "label": "PowerToys",
+    "file": "powertoys.ps1",
+    "detect": "Test-Path \"$env:LOCALAPPDATA\\Microsoft\\PowerToys\\settings.json\""
   },
   {
     "key": "jetbrains",
@@ -187,10 +162,16 @@
     "note": "Follows Windows dark/light; Office has no custom colors"
   },
   {
-    "key": "rainmeter",
-    "label": "Rainmeter",
-    "file": "rainmeter.ps1",
-    "detect": "Test-Path \"C:\\Program Files\\Rainmeter\\Rainmeter.exe\""
+    "key": "obsidian",
+    "label": "Obsidian",
+    "file": "obsidian.ps1",
+    "detect": "Test-Path \"$env:APPDATA\\obsidian\\obsidian.json\""
+  },
+  {
+    "key": "flow",
+    "label": "Flow Launcher",
+    "file": "flow.ps1",
+    "detect": "Test-Path \"$env:APPDATA\\FlowLauncher\\Settings\\Settings.json\""
   },
   {
     "key": "omarchywm",
@@ -198,5 +179,24 @@
     "file": "omarchywm.ps1",
     "detect": "Test-Path \"$env:USERPROFILE\\.glzr\\zebar\\omarchy\"",
     "note": "Needs vendor\\omarchy-wm installed"
+  },
+  {
+    "key": "rainmeter",
+    "label": "Rainmeter",
+    "file": "rainmeter.ps1",
+    "detect": "Test-Path \"C:\\Program Files\\Rainmeter\\Rainmeter.exe\""
+  },
+  {
+    "key": "icons",
+    "label": "Desktop + folder icons",
+    "file": "icons.ps1",
+    "detect": "$true"
+  },
+  {
+    "key": "spotify",
+    "label": "Spotify (Spicetify)",
+    "file": "spotify.ps1",
+    "detect": "[bool](Get-Command spicetify -ErrorAction SilentlyContinue)",
+    "note": "Needs Spicetify; runs spicetify apply"
   }
 ]

@@ -132,6 +132,26 @@ function Theme-ExtReady($cli) {
   return $false
 }
 
+# Win32 calls for the wallpaper and the live accent broadcast. Add-Type compiles C# on every run
+# (a second or two each in Windows PowerShell 5.1), so build it once into a DLL and load that after.
+function Use-Native {
+  if ('OmarchyNative' -as [type]) { return }
+  $dll = Join-Path $env:LOCALAPPDATA "OmarchyThemeSystem\OmarchyNative-$($PSVersionTable.PSVersion.Major)-1.dll"
+  if (Test-Path $dll) { Add-Type -Path $dll; return }
+  New-Item (Split-Path $dll) -ItemType Directory -Force | Out-Null
+  Add-Type -OutputAssembly $dll -TypeDefinition @"
+using System;
+using System.Runtime.InteropServices;
+public static class OmarchyNative {
+  [DllImport("user32.dll", CharSet=CharSet.Auto)]
+  public static extern int SystemParametersInfo(int uAction, int uParam, string lpvParam, int fuWinIni);
+  [DllImport("user32.dll", SetLastError=true, CharSet=CharSet.Auto)]
+  public static extern IntPtr SendMessageTimeout(IntPtr hWnd, uint Msg, UIntPtr wParam, string lParam, uint fuFlags, uint uTimeout, out UIntPtr lpdwResult);
+}
+"@
+  Add-Type -Path $dll
+}
+
 # New-Item -Force on a registry key that exists wipes all its values, so only create missing keys.
 function Ensure-Key($k) { if (-not (Test-Path $k)) { New-Item $k -Force | Out-Null } }
 

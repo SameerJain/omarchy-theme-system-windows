@@ -11,16 +11,9 @@ try {
   function Rgb-Dword($rgb) { return [Convert]::ToUInt32(("FF" + ("{0:X2}{1:X2}{2:X2}" -f $rgb[2], $rgb[1], $rgb[0])), 16) }
   function Set-ImmersiveBroadcast {
     try {
-      Add-Type -TypeDefinition @"
-using System;
-using System.Runtime.InteropServices;
-public class OmarchyImmersive {
-  [DllImport("user32.dll", SetLastError=true, CharSet=CharSet.Auto)]
-  public static extern IntPtr SendMessageTimeout(HandleRef hWnd, uint Msg, UIntPtr wParam, string lParam, uint fuFlags, uint uTimeout, out UIntPtr lpdwResult);
-}
-"@ -ErrorAction SilentlyContinue
+      Use-Native
       $r = [UIntPtr]::Zero
-      [OmarchyImmersive]::SendMessageTimeout((New-Object Runtime.InteropServices.HandleRef $null, ([IntPtr]0xffff)), 0x1A, [UIntPtr]::Zero, "ImmersiveColorSet", 2, 5000, [ref]$r) | Out-Null
+      [OmarchyNative]::SendMessageTimeout([IntPtr]0xffff, 0x1A, [UIntPtr]::Zero, "ImmersiveColorSet", 2, 1000, [ref]$r) | Out-Null
     } catch {}
   }
   if ($Restore) {
@@ -86,17 +79,11 @@ try {
     if (-not $Restore -and ($curWall -eq $wall)) {
       Write-Host "  Wallpaper -> already $wall" -ForegroundColor DarkGray
     } else {
-    Add-Type @"
-using System.Runtime.InteropServices;
-public class Wall {
-  [DllImport("user32.dll", CharSet=CharSet.Auto)]
-  public static extern int SystemParametersInfo(int uAction, int uParam, string lpvParam, int fuWinIni);
-}
-"@
+    Use-Native
     Set-ItemProperty -Path "HKCU:\Control Panel\Desktop" -Name "Wallpaper" -Value $wall
     Set-ItemProperty -Path "HKCU:\Control Panel\Desktop" -Name "WallpaperStyle" -Value $style
     Set-ItemProperty -Path "HKCU:\Control Panel\Desktop" -Name "TileWallpaper" -Value "0"
-    [Wall]::SystemParametersInfo(20, 0, $wall, 3) | Out-Null
+    [OmarchyNative]::SystemParametersInfo(20, 0, $wall, 3) | Out-Null
     Write-Host "  Wallpaper -> $wall" -ForegroundColor Green
     }
   } elseif ($Restore) { Write-Host "  Original wallpaper missing: $wall, skipped" -ForegroundColor Yellow }
