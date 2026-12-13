@@ -183,7 +183,7 @@ function Get-Wallpapers($t) {
   }
   $pic = Join-Path ([Environment]::GetFolderPath('MyPictures')) "Wallpapers"
   if (Test-Path $pic) {
-    $files += Get-ChildItem $pic -File | Where-Object { $_.Extension -match '(?i)\.(png|jpe?g|bmp)' } | Sort-Object Name | ForEach-Object { $_.FullName }
+    $files += Get-ChildItem $pic -File | Where-Object { $_.Extension -match '(?i)\.(png|jpe?g|bmp|webp)' } | Sort-Object Name | ForEach-Object { $_.FullName }
   }
   return $files | Select-Object -Unique
 }
