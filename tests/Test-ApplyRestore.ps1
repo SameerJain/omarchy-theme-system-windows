@@ -38,14 +38,24 @@ function Get-Changed($a, $b) {
 function Run($argList) {
   $env:APPDATA = Join-Path $Sandbox 'AppData'; $env:LOCALAPPDATA = Join-Path $Sandbox 'LocalAppData'
   $env:USERPROFILE = Join-Path $Sandbox 'Home'; $env:OMARCHY_BASELINE = Join-Path $Sandbox 'baseline.json'
-  # same shell as the test, so CI covers both Windows PowerShell 5.1 and PowerShell 7
-  $out = & (Get-Process -Id $PID).Path -NoProfile -ExecutionPolicy Bypass -File (Join-Path $Root 'scripts\Set-OmarchyTheme.ps1') -Apps $Apps @argList 2>&1 | Out-String
+  # no extension installs, admin prompts or closing this PC's real apps
+  $env:OMARCHY_TEST = '1'
+  # same shell as the test, so CI covers both Windows PowerShell 5.1 and PowerShell 7.
+  # A separate process with a time limit, so a stuck integration fails the test instead of hanging it.
+  $outFile = Join-Path $Sandbox 'out.log'
+  $p = Start-Process (Get-Process -Id $PID).Path -PassThru -NoNewWindow -RedirectStandardOutput $outFile -RedirectStandardError "$outFile.err" `
+    -ArgumentList (@('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$(Join-Path $Root 'scripts\Set-OmarchyTheme.ps1')`"", '-Apps', $Apps) + $argList)
+  $done = $p.WaitForExit(180000)
+  if (-not $done) { Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue }
+  $out = (Get-Content $outFile, "$outFile.err" -Raw -ErrorAction SilentlyContinue) -join "`n"
+  Remove-Item $outFile, "$outFile.err" -Force -ErrorAction SilentlyContinue
   $script:Log += $out
+  if (-not $done) { throw "Applier still running after 3 minutes, stopped it. Last output:`n$out" }
   if ($env:OMARCHY_TEST_VERBOSE) { Write-Host $out }
   if ($out -match 'WARNING|failed') { throw "Applier reported a problem:`n$out" }
 }
 
-$saved = @{ APPDATA = $env:APPDATA; LOCALAPPDATA = $env:LOCALAPPDATA; USERPROFILE = $env:USERPROFILE; OMARCHY_BASELINE = $env:OMARCHY_BASELINE }
+$saved = @{ APPDATA = $env:APPDATA; LOCALAPPDATA = $env:LOCALAPPDATA; USERPROFILE = $env:USERPROFILE; OMARCHY_BASELINE = $env:OMARCHY_BASELINE; OMARCHY_TEST = $env:OMARCHY_TEST }
 $fail = @()
 $script:Log = ''
 try {

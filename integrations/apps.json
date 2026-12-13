@@ -52,21 +52,28 @@
     "label": "Chrome",
     "file": "browsers.ps1",
     "detect": "Test-Path \"$env:LOCALAPPDATA\\Google\\Chrome\\User Data\\Default\\Preferences\"",
-    "note": "Toolbar tint is a browser policy: Windows asks for admin once"
+    "note": "Recolors open windows live. Windows asks for admin the first time only"
+  },
+  {
+    "key": "chromium",
+    "label": "Chromium",
+    "file": "browsers.ps1",
+    "detect": "Test-Path \"$env:LOCALAPPDATA\\Chromium\\User Data\"",
+    "note": "Recolors open windows live. Windows asks for admin the first time only"
   },
   {
     "key": "edge",
     "label": "Edge",
     "file": "browsers.ps1",
     "detect": "Test-Path \"$env:LOCALAPPDATA\\Microsoft\\Edge\\User Data\\Default\\Preferences\"",
-    "note": "Toolbar tint is a browser policy: Windows asks for admin once"
+    "note": "Recolors open windows live. Windows asks for admin the first time only"
   },
   {
     "key": "brave",
     "label": "Brave",
     "file": "browsers.ps1",
     "detect": "Test-Path \"$env:LOCALAPPDATA\\BraveSoftware\\Brave-Browser\\User Data\\Default\\Preferences\"",
-    "note": "Toolbar tint is a browser policy: Windows asks for admin once"
+    "note": "Recolors open windows live. Windows asks for admin the first time only"
   },
   {
     "key": "zen",
@@ -107,7 +114,7 @@
     "label": "Discord (Vencord/BetterDiscord)",
     "file": "discord.ps1",
     "detect": "(Test-Path \"$env:APPDATA\\Vencord\") -or (Test-Path \"$env:APPDATA\\vesktop\") -or (Test-Path \"$env:APPDATA\\Equicord\") -or (Test-Path \"$env:APPDATA\\BetterDiscord\")",
-    "note": "Vencord's ClientTheme gets the theme color (Discord's own Nitro themes are account-only). Close Discord before applying."
+    "note": "Uses Vencord's ClientTheme (Discord's own Nitro themes are account-only). Discord restarts once on the first apply, then updates live."
   },
   {
     "key": "spotify",
