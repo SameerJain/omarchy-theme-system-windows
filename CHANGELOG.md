@@ -2,6 +2,7 @@
 
 ## 1.0.0
 
+- Update keeps the picker open and says what happened: "You're on the latest version", "Updated to X" (then reopens), or a plain reason it couldn't (offline, your own edits in the folder, a release still building).
 - Tray app: `OmarchyThemeSystem.exe` sits in the notification area with Open picker, Random theme, a Themes menu, Start with Windows and Random theme at startup. It adds a Start menu entry and an Apps & features entry (Uninstall removes what it added).
 - Picker: progress bar and live status for each app while a theme applies, a Random button, one window at a time (a second launch brings it forward), and the whole window repaints to the selected theme with readable text on light and dark themes (selection is an accent outline instead of Windows' blue highlight).
 - Fixed one checkbox for all apps and garbled names under Windows PowerShell 5.1.
