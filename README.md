@@ -8,13 +8,13 @@ so community Omarchy themes install straight from their GitHub URL.
 
 Download `OmarchyThemeSystem-win-x64.zip` from the
 [latest release](https://github.com/SameerJain/omarchy-theme-system-windows/releases/latest),
-extract it anywhere, and run `dist\OmarchyThemeSystem.exe` (needs the .NET 8
-Desktop Runtime). Or build from source:
+extract it anywhere, and run `dist\OmarchyThemeSystem.exe`. The release is
+self-contained; no .NET Desktop Runtime install is required. Or build from source:
 
 ```powershell
 git clone https://github.com/SameerJain/omarchy-theme-system-windows.git
 cd omarchy-theme-system-windows
-dotnet publish app\OmarchyThemeSystem.csproj -c Release -r win-x64 --self-contained false -o dist
+dotnet publish app\OmarchyThemeSystem.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -o dist
 dist\OmarchyThemeSystem.exe
 ```
 

@@ -16,7 +16,10 @@ try {
     ":root, .theme-dark, .theme-light { --omarchy-bg: $($T.background); --omarchy-bg-dark: $($T.backgroundDark); --omarchy-fg: $($T.foregroundBright); --omarchy-muted: $Muted; --omarchy-accent: $($T.accent); --omarchy-selection: $($T.selectionBackground);",
     "  --brand-500: var(--omarchy-accent); --brand-560: var(--omarchy-accent); --brand-experiment: var(--omarchy-accent); --brand-experiment-560: var(--omarchy-accent);",
     "  --text-normal: var(--omarchy-fg); --text-default: var(--omarchy-fg); --text-muted: var(--omarchy-muted); --header-primary: var(--omarchy-fg); --header-secondary: var(--omarchy-muted);",
-    "  --interactive-normal: var(--omarchy-fg); --interactive-active: var(--omarchy-accent); --text-link: var(--omarchy-accent); --background-modifier-selected: var(--omarchy-selection); }") -join "`n"
+    "  --interactive-normal: var(--omarchy-fg); --interactive-active: var(--omarchy-accent); --text-link: var(--omarchy-accent); --background-modifier-selected: var(--omarchy-selection);",
+    "  --background-base-lowest: var(--omarchy-bg-dark) !important; --background-base-lower: var(--omarchy-bg) !important; --background-base-low: var(--omarchy-bg) !important; }",
+    # an active Nitro gradient paints over everything; without these Discord falls back to the base colors above
+    ".custom-theme-background { $((('', '-lowest', '-lower', '-low', '-high', '-higher', '-highest', '-chat', '-app-frame') | ForEach-Object { "--background-gradient$_`: initial !important;" }) -join ' ') }") -join "`n"
 
   foreach ($dir in $vencord) {
     $themes = Join-Path $dir 'themes'; New-Item $themes -ItemType Directory -Force | Out-Null

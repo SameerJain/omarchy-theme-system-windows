@@ -20,15 +20,23 @@ if (Test-Path (Join-Path $Root '.git')) {
   $versionFile = Join-Path $Root 'VERSION'
   $current = if (Test-Path $versionFile) { (Get-Content $versionFile -Raw).Trim() } else { '' }
   if ($current -ne $release.tag_name) {
-    $asset = $release.assets | Where-Object { $_.name -like '*win-x64.zip' } | Select-Object -First 1
+    $asset = $release.assets | Where-Object { $_.name -eq 'OmarchyThemeSystem-win-x64.zip' } | Select-Object -First 1
     if (-not $asset) { throw "Release $($release.tag_name) has no Windows zip." }
+    $checksum = $release.assets | Where-Object { $_.name -eq 'OmarchyThemeSystem-win-x64.zip.sha256' } | Select-Object -First 1
     $tmp = Join-Path $env:TEMP "omarchy-update-$([guid]::NewGuid())"
     New-Item $tmp -ItemType Directory | Out-Null
     $zip = Join-Path $tmp 'update.zip'
     Invoke-WebRequest $asset.browser_download_url -OutFile $zip -UseBasicParsing
+    if ($checksum) {
+      $checksumFile = Join-Path $tmp 'update.sha256'
+      Invoke-WebRequest $checksum.browser_download_url -OutFile $checksumFile -UseBasicParsing
+      $expected = (Get-Content $checksumFile -Raw).Trim().Split()[0].ToLowerInvariant()
+      if ($expected -ne (Get-FileHash $zip -Algorithm SHA256).Hash.ToLowerInvariant()) { throw 'Release checksum verification failed.' }
+    }
     Expand-Archive $zip $tmp
     # the zip holds no factory\ or logs\, so restore data and logs stay as they are
     Copy-Item (Join-Path $tmp 'OmarchyThemeSystem\*') $Root -Recurse -Force
+    Set-Content $versionFile $release.tag_name -Encoding ASCII
     Remove-Item $tmp -Recurse -Force
   }
 }
