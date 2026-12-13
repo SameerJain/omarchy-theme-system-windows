@@ -1,88 +1,64 @@
 # Sourced by scripts\Set-OmarchyTheme.ps1, which provides $T, $Restore, $O, $B and the helpers.
-# ---------- Chromium browsers (toolbar tint + dark/light follows theme) ----------
-# Omarchy upstream tints the whole browser via the BrowserThemeColor policy,
-# read from the theme's chromium.theme ("R,G,B") or generated from background.
-# Windows shows "Managed by your organization" while this policy is set;
-# -Restore removes it. The Preferences dark/light flip below still skips
-# while running, because Chromium overwrites Preferences on exit.
+# ---------- Chromium browsers (Chrome, Chromium, Edge, Brave) ----------
+# Same as upstream Omarchy: the theme color and "follow the system" dark/light are browser policies,
+# and --refresh-platform-policy makes an open browser reload them, so it recolors at once.
+# Windows shows "Managed by your organization" while these are set; -Restore removes them.
 $themeHex = $null
 if (-not $Restore) {
   $upChromium = Join-Path $ThemeDir 'chromium.theme'
-  if (Test-Path $upChromium) { $rgb = (Get-Content $upChromium -Raw).Trim() }
-  else { $rgb = (HexToRgb $T.background) -replace ';', ',' }
-  $parts = ($rgb -split ',')
-  try { $themeHex = ('#{0:X2}{1:X2}{2:X2}' -f [int]$parts[0].Trim(), [int]$parts[1].Trim(), [int]$parts[2].Trim()) }
-  catch { $themeHex = $T.background }
+  $rgb = if (Test-Path $upChromium) { (Get-Content $upChromium -Raw).Trim() } else { (HexToRgb $T.background) -replace ';', ',' }
+  try { $themeHex = '#{0:x2}{1:x2}{2:x2}' -f @($rgb -split ',' | ForEach-Object { [int]$_.Trim() }) } catch { $themeHex = $T.background }
 }
-$needAdmin = @()
-foreach ($br in @(
-  @{ App='chrome'; Proc='chrome'; Pref="$env:LOCALAPPDATA\Google\Chrome\User Data\Default\Preferences"; Key='HKCU:\SOFTWARE\Policies\Google\Chrome'; Label='Chrome' },
-  @{ App='edge'; Proc='msedge'; Pref="$env:LOCALAPPDATA\Microsoft\Edge\User Data\Default\Preferences"; Key='HKCU:\SOFTWARE\Policies\Microsoft\Edge'; Label='Edge' },
-  @{ App='brave'; Proc='brave'; Pref="$env:LOCALAPPDATA\BraveSoftware\Brave-Browser\User Data\Default\Preferences"; Key='HKCU:\SOFTWARE\Policies\BraveSoftware\Brave'; Label='Brave' }
+$pf86 = ${env:ProgramFiles(x86)}
+$found = @(foreach ($br in @(
+  @{ App = 'chrome'; Label = 'Chrome'; Key = 'SOFTWARE\Policies\Google\Chrome'; Exe = "$env:ProgramFiles\Google\Chrome\Application\chrome.exe", "$pf86\Google\Chrome\Application\chrome.exe", "$env:LOCALAPPDATA\Google\Chrome\Application\chrome.exe" },
+  @{ App = 'chromium'; Label = 'Chromium'; Key = 'SOFTWARE\Policies\Chromium'; Exe = "$env:LOCALAPPDATA\Chromium\Application\chrome.exe", "$env:ProgramFiles\Chromium\Application\chrome.exe" },
+  @{ App = 'edge'; Label = 'Edge'; Key = 'SOFTWARE\Policies\Microsoft\Edge'; Exe = "$pf86\Microsoft\Edge\Application\msedge.exe", "$env:ProgramFiles\Microsoft\Edge\Application\msedge.exe" },
+  @{ App = 'brave'; Label = 'Brave'; Key = 'SOFTWARE\Policies\BraveSoftware\Brave'; Exe = "$env:ProgramFiles\BraveSoftware\Brave-Browser\Application\brave.exe", "$env:LOCALAPPDATA\BraveSoftware\Brave-Browser\Application\brave.exe" }
 )) {
   if (-not (Use-App $br.App)) { continue }
-  try {
-    # toolbar tint policy: safe to write while running, takes effect on next launch.
-    # HKCU\SOFTWARE\Policies is admin-owned, so a non-elevated run cannot write it.
-    if ($Restore) {
-      if ((Get-ItemProperty $br.Key -ErrorAction SilentlyContinue).BrowserThemeColor) {
-        Remove-ItemProperty $br.Key -Name 'BrowserThemeColor' -ErrorAction Stop
-        Write-Host "  $($br.Label) toolbar tint removed" -ForegroundColor Green
-      }
-    } else {
-      if ((Get-ItemProperty $br.Key -ErrorAction SilentlyContinue).BrowserThemeColor -eq $themeHex) { Write-Host "  $($br.Label) toolbar tint already $themeHex" -ForegroundColor Green }
-      else {
-        if (-not (Test-Path $br.Key)) { New-Item $br.Key -Force -ErrorAction Stop | Out-Null }
-        Set-ItemProperty $br.Key -Name 'BrowserThemeColor' -Value $themeHex -Type String -ErrorAction Stop
-        if ((Get-ItemProperty $br.Key -ErrorAction SilentlyContinue).BrowserThemeColor -eq $themeHex) {
-          Write-Host "  $($br.Label) toolbar tint -> $themeHex" -ForegroundColor Green
-        } else { throw "tint verify readback failed" }
-      }
-    }
-  } catch {
-    if ($_.Exception -is [System.UnauthorizedAccessException] -or $_.Exception -is [System.Security.SecurityException]) { $needAdmin += $br }
-    else { Write-Warning "$($br.Label) toolbar policy failed: $_" }
+  $br.Exe = $br.Exe | Where-Object { Test-Path $_ } | Select-Object -First 1
+  if ($br.Exe -or (Test-Path "HKCU:\$($br.Key)")) { $br }
+})
+
+function Set-BrowserPolicy($br) {
+  $k = "HKCU:\$($br.Key)"
+  if ($Restore) {
+    foreach ($n in 'BrowserThemeColor', 'BrowserColorScheme') { if ($null -ne (Get-ItemProperty $k -ErrorAction SilentlyContinue).$n) { Remove-ItemProperty $k -Name $n -ErrorAction Stop } }
+  } else {
+    if (-not (Test-Path $k)) { New-Item $k -Force -ErrorAction Stop | Out-Null }
+    Set-ItemProperty $k -Name 'BrowserThemeColor' -Value $themeHex -Type String -ErrorAction Stop
+    Set-ItemProperty $k -Name 'BrowserColorScheme' -Value 'device' -Type String -ErrorAction Stop
   }
-  try {
-    if (-not (Test-Path $br.Pref)) { Write-Host "  $($br.Label) profile not found, skipped" -ForegroundColor DarkGray; continue }
-    if (Get-Process -Name $br.Proc -ErrorAction SilentlyContinue) {
-      Write-Host "  $($br.Label) is running - close it and re-apply for browser theme (skipped safely)" -ForegroundColor Yellow
-      continue
-    }
-    $mode2 = if ($T.windows.personalizeAppsLight -eq 1) { 1 } else { 2 }
-    if ($Restore) {
-      if (-not (Test-Path "$($br.Pref).bak-omarchy")) { Write-Host "  $($br.Label) was never changed, nothing to restore" -ForegroundColor DarkGray; continue }
-      # 0 = follow Windows, Chromium's default when the key is missing.
-      # NOTE: only color_scheme2 survives a browser launch; Chrome prunes color_scheme, so we don't write it.
-      $orig = (Get-Content "$($br.Pref).bak-omarchy" -Raw -Encoding UTF8 | ConvertFrom-Json).browser.theme
-      $mode2 = if ($null -ne $orig.color_scheme2) { $orig.color_scheme2 } else { 0 }
-    }
-    Backup-File $br.Pref
-    $pj = Get-Content $br.Pref -Raw -Encoding UTF8 | ConvertFrom-Json
-    if (-not $pj.browser) { $pj | Add-Member -NotePropertyName browser -NotePropertyValue (New-Object PSObject) }
-    if ($pj.browser.theme) {
-      $pj.browser.theme.PSObject.Properties.Remove('color_scheme')
-      $pj.browser.theme | Add-Member -NotePropertyName color_scheme2 -NotePropertyValue $mode2 -Force
-    } else {
-      $pj.browser | Add-Member -NotePropertyName theme -NotePropertyValue @{ color_scheme2 = $mode2; follows_system_colors = $false }
-    }
-    [IO.File]::WriteAllText($br.Pref, ($pj | ConvertTo-Json -Depth 100 -Compress), (New-Object Text.UTF8Encoding $false))
-    Write-Host "  $($br.Label) -> $(@('follow Windows','light','dark')[$mode2]) (toolbar tint is separate, see above)" -ForegroundColor Green
-  } catch { Write-Warning "$($br.Label) failed: $_" }
 }
 
-# HKCU\SOFTWARE\Policies only takes admin writes, so ask Windows once (one UAC prompt) for both browsers
-if ($needAdmin.Count) {
+$needAdmin = @()
+foreach ($br in $found) {
+  try { Set-BrowserPolicy $br } catch {
+    if ($_.Exception -is [UnauthorizedAccessException] -or $_.Exception -is [Security.SecurityException]) { $needAdmin += $br }
+    else { Write-Warning "$($br.Label) policy failed: $_" }
+  }
+}
+
+# HKCU\SOFTWARE\Policies only takes admin writes. Ask once (one UAC prompt) to create the browser keys
+# and let this user write them, so later theme switches never prompt again.
+if ($needAdmin.Count -and -not $env:OMARCHY_TEST) {
+  $me = [Security.Principal.WindowsIdentity]::GetCurrent()
   $cmds = foreach ($br in $needAdmin) {
-    if ($Restore) { "Remove-ItemProperty '$($br.Key)' -Name BrowserThemeColor -ErrorAction SilentlyContinue" }
-    else { "if (-not (Test-Path '$($br.Key)')) { New-Item '$($br.Key)' -Force | Out-Null }; Set-ItemProperty '$($br.Key)' -Name BrowserThemeColor -Value '$themeHex' -Type String" }
+    $k = "Registry::HKEY_USERS\$($me.User.Value)\$($br.Key)"
+    "if (-not (Test-Path '$k')) { New-Item '$k' -Force | Out-Null }; `$a = Get-Acl '$k'; `$a.AddAccessRule((New-Object Security.AccessControl.RegistryAccessRule([Security.Principal.SecurityIdentifier]'$($me.User.Value)', 'FullControl', 'ContainerInherit', 'None', 'Allow'))); Set-Acl '$k' `$a"
   }
   $enc = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes(($cmds -join "`n")))
   try { Start-Process powershell -Verb RunAs -Wait -WindowStyle Hidden -ArgumentList '-NoProfile', '-EncodedCommand', $enc -ErrorAction Stop } catch {}
   foreach ($br in $needAdmin) {
-    $now = (Get-ItemProperty $br.Key -ErrorAction SilentlyContinue).BrowserThemeColor
-    if ($Restore -and -not $now) { Write-Host "  $($br.Label) toolbar tint removed" -ForegroundColor Green }
-    elseif (-not $Restore -and $now -eq $themeHex) { Write-Host "  $($br.Label) toolbar tint -> $themeHex (reopen it to see)" -ForegroundColor Green }
-    else { Write-Host "  $($br.Label) toolbar tint skipped (the admin prompt was declined)" -ForegroundColor Yellow }
+    try { Set-BrowserPolicy $br } catch { Write-Host "  $($br.Label) skipped: the admin prompt was declined" -ForegroundColor Yellow; $found = @($found | Where-Object { $_ -ne $br }) }
   }
+}
+
+foreach ($br in $found) {
+  $live = $br.Exe -and (Get-Process ([IO.Path]::GetFileNameWithoutExtension($br.Exe)) -ErrorAction SilentlyContinue | Where-Object { try { $_.Path -eq $br.Exe } catch { $false } })
+  # an open browser gets the command line, reloads its policies and exits the new process at once
+  if ($live) { Start-Process $br.Exe -ArgumentList '--refresh-platform-policy', '--no-startup-window' }
+  $what = if ($Restore) { 'Omarchy color removed' } else { "$themeHex, dark/light follows Windows" }
+  Write-Host "  $($br.Label) -> $what$(if ($live) { ' (updated live)' })" -ForegroundColor Green
 }

@@ -1,12 +1,13 @@
 # Discord theme support
 
-Discord's supported Nitro theme values are account-managed. The project does
-not write Discord's private storage or automate account requests.
+Discord's own Nitro client themes are account-managed, so no local file can
+set them. With Vencord (or Vesktop/Equicord) the applier switches on Vencord's
+ClientTheme plugin and an `omarchy.css` theme. That theme sets ClientTheme's
+color (`--theme-h/s/l`) plus Discord's accent and text variables. BetterDiscord
+gets the same file as `omarchy.theme.css`.
 
-When Vencord or BetterDiscord is installed, the picker can generate an
-Omarchy-compatible CSS theme in its theme directory. Enable that generated
-theme in Discord, then restart Discord if the client does not reload it.
+Turning these on is a settings change, and Discord rewrites its settings from
+memory, so the first apply restarts Discord once. After that a theme switch
+only rewrites the theme file, which both clients reload live.
 
-The generated theme maps the semantic palette to Discord's common background,
-interactive, text, brand, and accent variables. Discord updates can change
-those variable names, so this integration is intentionally opt-in.
+Discord updates can rename its CSS variables, so this stays opt-in.

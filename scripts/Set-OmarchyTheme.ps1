@@ -115,11 +115,17 @@ if (-not (Test-Path $LogDir)) { New-Item $LogDir -ItemType Directory -Force | Ou
 $LogName = if ($Restore) { "restore" } else { "apply-$Theme" }
 try { Start-Transcript -Path (Join-Path $LogDir ("$LogName-" + (Get-Date -Format 'yyyyMMdd-HHmmss') + ".log")) -Append | Out-Null } catch {}
 
+# reading the extensions folder is instant; `code --list-extensions` starts a whole editor process
+function Test-EditorExt($cli, $ext) {
+  $dir = Join-Path $env:USERPROFILE "$(if ($cli -eq 'cursor') { '.cursor' } else { '.vscode' })\extensions"
+  return [bool](Get-ChildItem $dir -Directory -Filter "$ext-*" -ErrorAction SilentlyContinue)
+}
 # a theme whose extension isn't installed makes the editor fall back to its default, so check first
 function Theme-ExtReady($cli) {
   if (-not $T.vscode.colorTheme) { return $false }
   $ext = $T.vscode.extension
   if (-not $ext) { return $true }
+  if ((Test-EditorExt $cli $ext) -or $env:OMARCHY_TEST) { return $true }
   if (-not (Get-Command $cli -ErrorAction SilentlyContinue)) { return $true }
   if ((& $cli --list-extensions) -contains $ext) { return $true }
   Write-Host "  $cli theme kept: install $ext for $($T.vscode.colorTheme)" -ForegroundColor Yellow
