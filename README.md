@@ -71,8 +71,10 @@ powershell -ExecutionPolicy Bypass -File "$HOME\omarchy-theme-system-windows\scr
   `colorCustomizations` stay as they are.
 - **Cursor** — same theme-name treatment as VS Code (it shares the settings format).
 - **Windows** — dark/light mode, accent color, desktop wallpaper (Omarchy's own
-  art from `themes\<theme>\backgrounds\`, first file by name; 6 themes without Omarchy
-  art keep your current wallpaper). `-Wallpaper <path|keep>` overrides.
+  art from `themes\<theme>\backgrounds\`, first file by name). The set and order
+  match upstream [omarchy-themes-backgrounds](https://github.com/omacom/omarchy-themes-backgrounds);
+  where we had the same picture at a higher resolution we kept ours. Some are
+  `.webp`, which Windows 11 shows natively. `-Wallpaper <path|keep>` overrides.
 - **Flow Launcher** — `Win11Dark`/`Win11Light` to match (stopped first so it
   can't revert the write, then restarted).
 - **PowerToys** — theme locked to dark/light/system to match (was `system`).
