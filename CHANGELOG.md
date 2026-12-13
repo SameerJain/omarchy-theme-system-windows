@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Wallpapers match upstream Omarchy for every theme: added Anduril Bluechip, Jade Horse, Last Horizon, Lupine, Osaka Jade, Solitude and Starship, plus new Tokyo Night and Ethereal stills; kept our higher-resolution copies where upstream downscaled to 6144px.
 - Discord: one `omarchy.css` theme that Vencord/BetterDiscord reload live; the first apply restarts Discord once to switch it on (it used to be skipped while Discord sat in the tray).
 - Chrome, Chromium, Edge and Brave recolor open windows at once (upstream's `BrowserColorScheme` + `--refresh-platform-policy`); admin is asked only the first time.
 - Added Chromium.
