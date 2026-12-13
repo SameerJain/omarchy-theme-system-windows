@@ -36,7 +36,7 @@ try {
     Set-ItemProperty -Path $bin -Name "empty" -Value $re
     Set-ItemProperty -Path $bin -Name "full" -Value $rf
     Set-ItemProperty -Path $bin -Name "(default)" -Value $(if ($isFull) { $rf } else { $re })
-    try { Start-Process "ie4uinit.exe" -ArgumentList "-show" -Wait -ErrorAction Stop } catch {}
+    try { Start-Process "ie4uinit.exe" -ArgumentList "-show" -ErrorAction Stop } catch {}
     Write-Host "  Icons -> $(if ($Restore) { 'original' } else { $T.displayName }) (folders, Recycle Bin, This PC)" -ForegroundColor Green
     }
   }

@@ -11,7 +11,7 @@ try {
     Backup-File $flPath
     # a running Flow writes its in-memory settings back over ours, so stop it first (no documents to lose)
     $flProc = Get-Process Flow.Launcher -ErrorAction SilentlyContinue | Select-Object -First 1
-    $flExe = $null; if ($flProc) { $flExe = $flProc.Path; $flProc | Stop-Process -Force; Start-Sleep -Milliseconds 800 }
+    $flExe = $null; if ($flProc) { $flExe = $flProc.Path; $flProc | Stop-Process -Force -PassThru | Wait-Process -Timeout 2 -ErrorAction SilentlyContinue }
     $fl = Get-Content $flPath -Raw | ConvertFrom-Json
     $fl.Theme = $wantTheme
     $fl | ConvertTo-Json -Depth 20 | Set-Content $flPath -Encoding UTF8

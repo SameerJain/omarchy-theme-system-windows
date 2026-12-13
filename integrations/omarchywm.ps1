@@ -43,7 +43,7 @@
         & $cli command wm-reload-config | Out-Null
         # Zebar reads the CSS when a widget opens, so restart it. GlazeWM starts it, as at sign-in:
         # started from here it would belong to this console and log into it
-        Get-Process zebar -ErrorAction SilentlyContinue | Stop-Process -Force; Start-Sleep -Milliseconds 800
+        Get-Process zebar -ErrorAction SilentlyContinue | Stop-Process -Force -PassThru | Wait-Process -Timeout 2 -ErrorAction SilentlyContinue
         & $cli command shell-exec zebar | Out-Null
       }
     }

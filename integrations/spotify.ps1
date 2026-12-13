@@ -8,6 +8,7 @@ try {
     $themeDir = Join-Path (& $spice path userdata 2>$null | Select-Object -First 1) 'Themes\Omarchy'
     New-Item $themeDir -ItemType Directory -Force | Out-Null
     $prev = Join-Path $themeDir 'previous.txt'
+    $same = $false
     if ($Restore) {
       $was = if (Test-Path $prev) { @(Get-Content $prev) } else { @('', '') }
       & $spice config current_theme $was[0] color_scheme $was[1] 2>&1 | Out-Null
@@ -20,11 +21,17 @@ try {
         "sidebar = $(& $h $T.backgroundDark)", "player = $(& $h $T.backgroundDark)", "card = $(& $h $T.black)", "shadow = $(& $h $T.backgroundDark)",
         "selected-row = $(& $h $T.foreground)", "button = $(& $h $T.accent)", "button-active = $(& $h $T.accent)", "button-disabled = $(& $h $T.brightBlack)",
         "tab-active = $(& $h $T.selectionBackground)", "notification = $(& $h $T.accent)", "notification-error = $(& $h $T.red)", "misc = $(& $h $T.brightBlack)")
-      [IO.File]::WriteAllLines((Join-Path $themeDir 'color.ini'), [string[]]$ini, (New-Object Text.UTF8Encoding $false))
+      $iniPath = Join-Path $themeDir 'color.ini'
+      $same = (Test-Path $iniPath) -and ([IO.File]::ReadAllText($iniPath).Trim() -eq ($ini -join "`r`n").Trim())
+      [IO.File]::WriteAllLines($iniPath, [string[]]$ini, (New-Object Text.UTF8Encoding $false))
       if (-not (Test-Path (Join-Path $themeDir 'user.css'))) { [IO.File]::WriteAllText((Join-Path $themeDir 'user.css'), '') }
       & $spice config current_theme Omarchy color_scheme omarchy 2>&1 | Out-Null
     }
-    & $spice apply 2>&1 | Out-Null
+    # spicetify apply rebuilds and restarts Spotify (several seconds), so it runs on its own and the rest of the theme doesn't wait
+    if (-not $same) {
+      if ($spice -like '*.ps1') { Start-Process powershell -WindowStyle Hidden -ArgumentList '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$spice`"", 'apply' }
+      else { Start-Process $spice -ArgumentList 'apply' -WindowStyle Hidden }
+    }
     Write-Host "  Spotify (Spicetify) -> $(if ($Restore) { 'previous theme' } else { "$($T.displayName) color scheme" })" -ForegroundColor Green
   }
 } catch { Write-Warning "Spotify failed: $_" }
