@@ -1,18 +1,28 @@
 # Sourced by scripts\Set-OmarchyTheme.ps1, which provides $T, $Restore, $O, $B and the helpers.
 # ---------- Discord (Vencord ClientTheme + CSS theme, BetterDiscord CSS theme) ----------
 # Discord's own Nitro client themes are stored on the account, so no local file can set them.
-# Vencord's built-in ClientTheme plugin recreates that feature (one base color tints the whole client),
-# so for Vencord-based clients (Discord + Vencord, Vesktop, Equicord) it gets the theme's background,
-# plus an enabled CSS theme for accent and text. BetterDiscord gets the CSS theme, enabled in its themes.json.
+# Vencord's ClientTheme plugin recreates that feature: it tints the whole client from --theme-h/s/l,
+# so the theme file sets those and the plugin only has to be switched on once.
+# The theme file keeps one name, and Vencord and BetterDiscord reload it when it changes,
+# so after the first apply a theme switch shows up in an open Discord at once.
 try {
   $utf8 = New-Object Text.UTF8Encoding $false
-  $running = @(Get-Process Discord, DiscordPTB, DiscordCanary, Vesktop, Equibop -ErrorAction SilentlyContinue)
   $vencord = @("$env:APPDATA\Vencord", "$env:APPDATA\vesktop", "$env:APPDATA\Equicord") | Where-Object { Test-Path $_ }
   $bd = "$env:APPDATA\BetterDiscord"
   $hasBd = Test-Path $bd
-  $cssName = "omarchy-$Theme.css"
-  $css = @('/**', " * @name Omarchy $($T.displayName)", ' * @author Omarchy Theme System for Windows',
+  # same HSL math as ClientTheme's hexToHSL
+  $rgb = @(0, 2, 4 | ForEach-Object { [Convert]::ToInt32($T.background.Substring(1 + $_, 2), 16) / 255 })
+  $max = ($rgb | Measure-Object -Maximum).Maximum; $min = ($rgb | Measure-Object -Minimum).Minimum; $delta = $max - $min
+  $lig = ($max + $min) / 2; $hue = 0; $sat = 0
+  if ($delta) {
+    $sat = $delta / (1 - [Math]::Abs(2 * $lig - 1))
+    $hue = 60 * $(if ($max -eq $rgb[0]) { (($rgb[1] - $rgb[2]) / $delta) % 6 } elseif ($max -eq $rgb[1]) { ($rgb[2] - $rgb[0]) / $delta + 2 } else { ($rgb[0] - $rgb[1]) / $delta + 4 })
+    if ($hue -lt 0) { $hue += 360 }
+  }
+  $inv = [Globalization.CultureInfo]::InvariantCulture
+  $css = @('/**', ' * @name Omarchy', ' * @author Omarchy Theme System for Windows',
     " * @description $($T.displayName) colors from the Omarchy theme picker", ' * @version 1.0.0', ' */',
+    [string]::Format($inv, ":root {{ --theme-h: {0:0.##} !important; --theme-s: {1:0.##}% !important; --theme-l: {2:0.##}% !important; }}", $hue, ($sat * 100), ($lig * 100)),
     ":root, .theme-dark, .theme-light { --omarchy-bg: $($T.background); --omarchy-bg-dark: $($T.backgroundDark); --omarchy-fg: $($T.foregroundBright); --omarchy-muted: $Muted; --omarchy-accent: $($T.accent); --omarchy-selection: $($T.selectionBackground);",
     "  --brand-500: var(--omarchy-accent); --brand-560: var(--omarchy-accent); --brand-experiment: var(--omarchy-accent); --brand-experiment-560: var(--omarchy-accent);",
     "  --text-normal: var(--omarchy-fg); --text-default: var(--omarchy-fg); --text-muted: var(--omarchy-muted); --header-primary: var(--omarchy-fg); --header-secondary: var(--omarchy-muted);",
@@ -21,52 +31,79 @@ try {
     # an active Nitro gradient paints over everything; without these Discord falls back to the base colors above
     ".custom-theme-background { $((('', '-lowest', '-lower', '-low', '-high', '-higher', '-highest', '-chat', '-app-frame') | ForEach-Object { "--background-gradient$_`: initial !important;" }) -join ' ') }") -join "`n"
 
+  # Discord keeps its settings in memory and writes them back on exit, so a settings change needs it closed.
+  # That only happens on the first apply (or a restore); Discord is reopened right after.
+  $script:discordReopen = $null
+  function Close-Discord {
+    if ($null -ne $script:discordReopen -or $env:OMARCHY_TEST) { return }
+    $procs = @(Get-Process Discord, DiscordPTB, DiscordCanary, Vesktop, Equibop -ErrorAction SilentlyContinue)
+    $script:discordReopen = @($procs | ForEach-Object { try { $_.Path } catch {} } | Where-Object { $_ } | Select-Object -Unique)
+    if ($procs) {
+      Write-Host "  Closing Discord once to switch on the Omarchy theme" -ForegroundColor DarkGray
+      $procs | Stop-Process -Force -ErrorAction SilentlyContinue
+      for ($i = 0; $i -lt 20 -and (Get-Process Discord, DiscordPTB, DiscordCanary, Vesktop, Equibop -ErrorAction SilentlyContinue); $i++) { Start-Sleep -Milliseconds 250 }
+    }
+  }
+  function Save-Json($path, $obj, $before) {
+    if (($obj | ConvertTo-Json -Depth 50 -Compress) -eq $before) { return $false }
+    Close-Discord
+    [IO.File]::WriteAllText($path, ($obj | ConvertTo-Json -Depth 50), $utf8)
+    return $true
+  }
+
   foreach ($dir in $vencord) {
     $themes = Join-Path $dir 'themes'; New-Item $themes -ItemType Directory -Force | Out-Null
+    # older versions wrote one file per theme
     Remove-Item (Join-Path $themes 'omarchy-*.css') -Force -ErrorAction SilentlyContinue
-    if (-not $Restore) { [IO.File]::WriteAllText((Join-Path (Convert-Path $themes) $cssName), $css, $utf8) }
+    $file = Join-Path (Convert-Path $themes) 'omarchy.css'
+    if ($Restore) { Remove-Item $file -Force -ErrorAction SilentlyContinue } else { [IO.File]::WriteAllText($file, $css, $utf8) }
     $sf = Join-Path $dir 'settings\settings.json'
-    # Vencord keeps settings in memory and rewrites this file on any change, so edit it only while closed
-    if ($running) { Write-Host "  Discord is open: close it and re-apply to switch the client theme color ($dir)" -ForegroundColor Yellow; continue }
     New-Item (Split-Path $sf) -ItemType Directory -Force | Out-Null
     Backup-File $sf
     $s = if (Test-Path $sf) { Get-Content $sf -Raw | ConvertFrom-Json } else { [pscustomobject]@{} }
+    $before = $s | ConvertTo-Json -Depth 50 -Compress
     if (-not $s.PSObject.Properties['plugins']) { $s | Add-Member plugins ([pscustomobject]@{}) }
-    $themesOn = @($s.enabledThemes | Where-Object { $_ -and $_ -notlike 'omarchy-*.css' })
+    $themesOn = @($s.enabledThemes | Where-Object { $_ -and $_ -notlike 'omarchy*.css' })
     if ($Restore) {
       $orig = $null
       if (Test-Path "$sf.bak-omarchy") { $orig = (Get-Content "$sf.bak-omarchy" -Raw | ConvertFrom-Json).plugins.ClientTheme }
       if (-not $orig) { $s.plugins.PSObject.Properties.Remove('ClientTheme') }
       elseif ($s.plugins.PSObject.Properties['ClientTheme']) { $s.plugins.ClientTheme = $orig } else { $s.plugins | Add-Member ClientTheme $orig }
     } else {
-      $themesOn += $cssName
-      $ct = [pscustomobject]@{ enabled = $true; color = $T.background.TrimStart('#') }
-      if ($s.plugins.PSObject.Properties['ClientTheme']) { $s.plugins.ClientTheme = $ct } else { $s.plugins | Add-Member ClientTheme $ct }
+      $themesOn += 'omarchy.css'
+      # the color here is only a fallback: the theme file's --theme-h/s/l win
+      $ct = $s.plugins.ClientTheme
+      if (-not $ct) { $s.plugins | Add-Member ClientTheme ([pscustomobject]@{ enabled = $true; color = $T.background.TrimStart('#') }) }
+      elseif ($ct.PSObject.Properties['enabled']) { $ct.enabled = $true } else { $ct | Add-Member enabled $true }
     }
     # set in place so restore keeps Vencord's key order
     if ($s.PSObject.Properties['enabledThemes']) { $s.enabledThemes = $themesOn } elseif ($themesOn) { $s | Add-Member enabledThemes $themesOn }
-    [IO.File]::WriteAllText((Convert-Path $sf), ($s | ConvertTo-Json -Depth 50), $utf8)
-    Write-Host "  Discord ($(Split-Path $dir -Leaf)) -> $(if ($Restore) { 'Omarchy theme and client color removed' } else { "client theme $($T.background) + $cssName enabled" })" -ForegroundColor Green
+    $changed = Save-Json (Convert-Path $sf) $s $before
+    $what = if ($Restore) { 'Omarchy theme removed' } elseif ($changed) { 'Omarchy theme switched on' } else { "$($T.displayName) (updates live)" }
+    Write-Host "  Discord ($(Split-Path $dir -Leaf)) -> $what" -ForegroundColor Green
   }
 
   if ($hasBd) {
     $themes = Join-Path $bd 'themes'; New-Item $themes -ItemType Directory -Force | Out-Null
     Remove-Item (Join-Path $themes 'omarchy-*.theme.css') -Force -ErrorAction SilentlyContinue
-    if (-not $Restore) { [IO.File]::WriteAllText((Join-Path (Convert-Path $themes) "omarchy-$Theme.theme.css"), $css, $utf8) }
+    $file = Join-Path (Convert-Path $themes) 'omarchy.theme.css'
+    if ($Restore) { Remove-Item $file -Force -ErrorAction SilentlyContinue } else { [IO.File]::WriteAllText($file, $css, $utf8) }
     # BetterDiscord enables themes by @name in data\<channel>\themes.json
     foreach ($tj in @(Get-ChildItem (Join-Path $bd 'data') -Directory -ErrorAction SilentlyContinue | ForEach-Object { Join-Path $_.FullName 'themes.json' })) {
-      if ($running) { break }
       $on = if (Test-Path $tj) { Get-Content $tj -Raw | ConvertFrom-Json } else { [pscustomobject]@{} }
-      foreach ($p in @($on.PSObject.Properties | Where-Object { $_.Name -like 'Omarchy *' })) { $on.PSObject.Properties.Remove($p.Name) }
-      if (-not $Restore) { $on | Add-Member "Omarchy $($T.displayName)" $true -Force }
-      [IO.File]::WriteAllText($tj, ($on | ConvertTo-Json), $utf8)
+      $before = $on | ConvertTo-Json -Depth 50 -Compress
+      foreach ($p in @($on.PSObject.Properties | Where-Object { $_.Name -like 'Omarchy*' })) { $on.PSObject.Properties.Remove($p.Name) }
+      if (-not $Restore) { $on | Add-Member 'Omarchy' $true -Force }
+      [void](Save-Json $tj $on $before)
     }
-    Write-Host "  Discord (BetterDiscord) -> $(if ($Restore) { 'Omarchy theme removed' } else { "Omarchy $($T.displayName) theme enabled" })" -ForegroundColor Green
+    Write-Host "  Discord (BetterDiscord) -> $(if ($Restore) { 'Omarchy theme removed' } else { "$($T.displayName) (updates live)" })" -ForegroundColor Green
   }
+
+  foreach ($exe in @($script:discordReopen)) { if ($exe) { Start-Process $exe } }
 
   if (-not $vencord -and -not $hasBd -and -not $Restore) {
     $stage = Join-Path $Root 'integrations\discord\generated'; New-Item $stage -ItemType Directory -Force | Out-Null
-    [IO.File]::WriteAllText((Join-Path (Convert-Path $stage) $cssName), $css, $utf8)
+    [IO.File]::WriteAllText((Join-Path (Convert-Path $stage) 'omarchy.css'), $css, $utf8)
     Write-Host "  Discord: install Vencord (https://vencord.dev/download) or BetterDiscord (https://betterdiscord.app) and re-apply; the theme is staged in $stage" -ForegroundColor Yellow
     # only when Discord was ticked on purpose, so a plain -Apps all run doesn't pop a window
     if ($AppSet -contains 'discord') { Start-Process explorer.exe $stage }

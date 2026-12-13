@@ -84,11 +84,13 @@ powershell -ExecutionPolicy Bypass -File "$HOME\omarchy-theme-system-windows\scr
   vault from Omarchy's official `obsidian.css.tpl` template and enabled
   automatically; base theme flips dark/light with the palette. Stopped first so
   it can't revert the write, then relaunched.
-- **Browsers** — Chrome/Edge/Brave get Omarchy's toolbar tint via the
-  `BrowserThemeColor` policy (theme's `chromium.theme`, else background;
-  needs an admin run — `HKCU\SOFTWARE\Policies` is admin-owned — otherwise it
-  skips with a hint). Dark/light mode follows the theme (skipped safely
-  while running — close and re-apply).
+- **Browsers** — Chrome, Chromium, Edge and Brave get Omarchy's browser color
+  the way upstream Omarchy sets it: the `BrowserThemeColor` policy (theme's
+  `chromium.theme`, else background) plus `BrowserColorScheme = device`, so
+  dark/light follows Windows. Open browsers reload it at once
+  (`--refresh-platform-policy`). `HKCU\SOFTWARE\Policies` is admin-owned, so
+  the first apply asks Windows for admin once to let you write those keys;
+  later switches never prompt.
 - **Zen Browser** — writes a backed-up `userChrome.css` block that themes Zen's
   sidebars, tab strip, URL bar, toolbar, selection, and status panel. Restart
   Zen after applying so Firefox chrome reloads the stylesheet.
@@ -101,10 +103,10 @@ powershell -ExecutionPolicy Bypass -File "$HOME\omarchy-theme-system-windows\scr
 - **Discord** — Discord's own Nitro client themes are saved on your account,
   so no app can set them locally. With Vencord (or Vesktop/Equicord), the
   built-in **ClientTheme** plugin, Vencord's recreation of that Nitro feature,
-  is switched on with the theme's background color, and an Omarchy CSS theme
-  for accent and text is enabled automatically. BetterDiscord gets the same CSS
-  theme, enabled for you. Close Discord before applying: Vencord rewrites its
-  settings from memory. With neither installed it stages the CSS and links the
+  is switched on and an `omarchy.css` theme sets its color plus accent and
+  text. BetterDiscord gets the same theme. The first apply restarts Discord
+  once to switch these on (Discord rewrites its settings from memory); after
+  that the theme file is just rewritten and Discord updates live. With neither installed it stages the CSS and links the
   Vencord and BetterDiscord downloads.
 - **Spotify** — with [Spicetify](https://spicetify.app) installed, an `Omarchy`
   color scheme is generated and applied (`spicetify apply`). Without it Spotify
@@ -143,11 +145,11 @@ powershell -ExecutionPolicy Bypass -File "$HOME\omarchy-theme-system-windows\scr
 ## Honest limits (Windows, not Linux)
 No full File Explorer theming, native context-menu theming, or Hyprland-style
 animations without hacky system patchers — not doing that to your PC. Apps
-that hold settings in memory (Flow, Obsidian, Chrome/Edge) are stopped first
-or skipped with a warning, never force-written while open. The Chrome/Edge
-toolbar tint is a browser policy, so Apply asks Windows for admin once when the
-color changes, and Chrome shows "Managed by your organization" while it's set
-(`-Restore` removes it).
+that hold settings in memory (Flow, Obsidian, Discord) are stopped first,
+never force-written while open. The browser color is a browser policy, so
+Chrome shows "Managed by your organization" while it's set (`-Restore` removes
+it). Zen and Firefox only read `userChrome.css` at startup, so they need a
+restart (**Apply + restart** does it).
 
 ## Not auto-modified (by design)
 Notion and Slack have no local theme files; Slack's sidebar colors are a

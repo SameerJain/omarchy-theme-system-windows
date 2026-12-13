@@ -378,7 +378,7 @@ function Apply-Theme($t, [switch]$Restart) {
   }
   $a = @('-Theme', $t.name) + (Selected-WallpaperArg)
   if ($Restart) { $a += '-RestartApps' }
-  Start-Applier $a "Applying $($t.displayName)..." "$($t.displayName) applied. Terminal: open a new tab. Browsers: reopen after closing."
+  Start-Applier $a "Applying $($t.displayName)..." "$($t.displayName) applied. Terminal: open a new tab. Zen and Firefox: restart to see it."
 }
 
 $ThemeList.Add_SelectionChanged({ Show-Theme (Get-SelectedTheme) })
