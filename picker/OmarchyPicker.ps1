@@ -386,7 +386,7 @@ function Show-LogTail {
 $Proc = $null
 $StartedAt = [datetime]::MinValue
 $Timer = New-Object Windows.Threading.DispatcherTimer
-$Timer.Interval = [TimeSpan]::FromMilliseconds(600)
+$Timer.Interval = [TimeSpan]::FromMilliseconds(250)
 $Timer.Add_Tick({
   Show-LogTail
   # the applier logs "[step 3/12] Discord" before each app
