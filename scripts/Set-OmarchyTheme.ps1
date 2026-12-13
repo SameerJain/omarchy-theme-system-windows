@@ -173,14 +173,19 @@ function Get-BaselineProp($obj, $name) {
 
 # ---------- Integrations: one file per app, run in integrations\apps.json order ----------
 $omarchyRan = @{}
-foreach ($omarchyApp in (Get-Content (Join-Path $Root 'integrations\apps.json') -Raw | ConvertFrom-Json)) {
-  if (-not (Use-App $omarchyApp.key) -or $omarchyRan[$omarchyApp.file]) { continue }
-  $omarchyRan[$omarchyApp.file] = $true
+$omarchySteps = @((Get-Content (Join-Path $Root 'integrations\apps.json') -Raw | ConvertFrom-Json) | Where-Object { Use-App $_.key } | Where-Object { -not $omarchyRan[$_.file] -and ($omarchyRan[$_.file] = $true) })
+$omarchyStep = 0
+# restarting apps counts as the last step, so the bar ends when everything has the new theme
+$omarchyTotal = $omarchySteps.Count + [int][bool]$RestartApps
+foreach ($omarchyApp in $omarchySteps) {
+  # the picker reads these lines from the log for its progress bar
+  Write-Host "[step $((++$omarchyStep))/$omarchyTotal] $($omarchyApp.label)" -ForegroundColor DarkCyan
   . (Join-Path $Root "integrations\$($omarchyApp.file)")
 }
 
 # ---------- 11. Restart apps (only with -RestartApps) ----------
 if ($RestartApps) {
+  Write-Host "[step $omarchyTotal/$omarchyTotal] Restarting apps" -ForegroundColor DarkCyan
   function Restart-App($procName) {
     try {
       $procs = Get-Process -Name $procName -ErrorAction SilentlyContinue
