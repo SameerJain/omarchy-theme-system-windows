@@ -10,7 +10,8 @@ try {
     } else {
     # Omarchy upstream sets only the theme name and installs its extension, which themes the whole workbench.
     $ext = $T.vscode.extension
-    if ($ext) {
+    # only when missing: the CLI takes seconds even when there is nothing to do
+    if ($ext -and -not (Test-EditorExt code $ext) -and -not $env:OMARCHY_TEST) {
       try {
         $codeCmd = (Get-Command code -ErrorAction SilentlyContinue).Source
         # collect first: piping into Select-Object -First stops the installer half way
