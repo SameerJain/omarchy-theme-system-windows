@@ -1,35 +1,179 @@
 using System.Diagnostics;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using Microsoft.Win32;
 
-var root = new DirectoryInfo(AppContext.BaseDirectory);
-string? picker = null;
-for (var i = 0; i < 6 && root != null; i++, root = root.Parent)
+// Omarchy Theme System tray app: lives in the notification area, switches themes from its menu,
+// and opens the picker. A second launch (shortcut, Ctrl+Alt+O) just opens the picker.
+static class App
 {
-    var candidate = Path.Combine(root.FullName, "picker", "OmarchyPicker.ps1");
-    if (File.Exists(candidate)) { picker = candidate; break; }
-}
+    const string Name = "Omarchy Theme System for Windows";
+    const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
+    const string UninstallKey = @"Software\Microsoft\Windows\CurrentVersion\Uninstall\OmarchyThemeSystem";
+    static string Root = "";
+    static readonly string Exe = Environment.ProcessPath!;
+    static readonly string DataDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "OmarchyThemeSystem");
+    static readonly string PickerPrefs = Path.Combine(DataDir, "picker.json");
+    static readonly string AppPrefs = Path.Combine(DataDir, "app.json");
+    static NotifyIcon? tray;
+    static SynchronizationContext? ui;
 
-if (picker == null)
-{
-    MessageBox("Omarchy Theme System for Windows could not find its picker files.");
-    return;
-}
-
-Process.Start(new ProcessStartInfo
-{
-    FileName = "powershell.exe",
-    Arguments = $"-NoProfile -ExecutionPolicy Bypass -File \"{picker}\"",
-    UseShellExecute = false,
-    CreateNoWindow = true,
-    WindowStyle = ProcessWindowStyle.Hidden
-});
-
-static void MessageBox(string message)
-{
-    Process.Start(new ProcessStartInfo
+    [STAThread]
+    static void Main(string[] args)
     {
-        FileName = "powershell.exe",
-        Arguments = $"-NoProfile -Command \"Add-Type -AssemblyName PresentationFramework; [System.Windows.MessageBox]::Show('{message.Replace("'", "''")}')\"",
-        UseShellExecute = false,
-        CreateNoWindow = true
-    });
+        var root = new DirectoryInfo(AppContext.BaseDirectory);
+        for (var i = 0; i < 6 && root != null && !File.Exists(Path.Combine(root.FullName, "picker", "OmarchyPicker.ps1")); i++) root = root.Parent;
+        if (root == null || !File.Exists(Path.Combine(root.FullName, "picker", "OmarchyPicker.ps1")))
+        {
+            MessageBox.Show("Omarchy Theme System for Windows could not find its picker files next to the app.", Name);
+            return;
+        }
+        Root = root.FullName;
+
+        if (args.Contains("--uninstall")) { Uninstall(); return; }
+        var startup = args.Contains("--startup");
+
+        using var single = new Mutex(true, "OmarchyThemeSystemTray", out var first);
+        if (!first) { if (!startup) OpenPicker(); return; }
+
+        Register();
+        ApplicationConfiguration.Initialize();
+        ui = new WindowsFormsSynchronizationContext();
+        tray = new NotifyIcon { Icon = Icon.ExtractAssociatedIcon(Exe), Text = "Omarchy Theme System", Visible = true };
+        tray.DoubleClick += (_, _) => OpenPicker();
+        tray.ContextMenuStrip = new ContextMenuStrip();
+        tray.ContextMenuStrip.Opening += (_, _) => BuildMenu();
+        BuildMenu();
+
+        if (startup && Prefs(AppPrefs)?["randomizeOnStartup"]?.GetValue<bool>() == true) ApplyRandom();
+        if (!startup) OpenPicker();
+        Application.Run();
+        tray.Visible = false;
+    }
+
+    static void BuildMenu()
+    {
+        var m = tray!.ContextMenuStrip!;
+        m.Items.Clear();
+        m.Items.Add("Open picker", null, (_, _) => OpenPicker()).Font = new Font(m.Font, FontStyle.Bold);
+        m.Items.Add("Random theme", null, (_, _) => ApplyRandom());
+        var themes = new ToolStripMenuItem("Themes");
+        var current = CurrentTheme();
+        foreach (var t in Themes())
+        {
+            var item = new ToolStripMenuItem(Title(t), null, (_, _) => Apply(t)) { Checked = t == current };
+            themes.DropDownItems.Add(item);
+        }
+        m.Items.Add(themes);
+        m.Items.Add(new ToolStripSeparator());
+        var onStart = new ToolStripMenuItem("Start with Windows") { Checked = Registry.CurrentUser.OpenSubKey(RunKey)?.GetValue("OmarchyThemeSystem") != null };
+        onStart.Click += (_, _) => SetStartup(!onStart.Checked);
+        m.Items.Add(onStart);
+        var random = new ToolStripMenuItem("Random theme at startup") { Checked = Prefs(AppPrefs)?["randomizeOnStartup"]?.GetValue<bool>() == true };
+        random.Click += (_, _) =>
+        {
+            var p = Prefs(AppPrefs) ?? new JsonObject();
+            p["randomizeOnStartup"] = !random.Checked;
+            Save(AppPrefs, p);
+            if (!random.Checked) SetStartup(true);
+        };
+        m.Items.Add(random);
+        m.Items.Add(new ToolStripSeparator());
+        m.Items.Add("Exit", null, (_, _) => Application.Exit());
+    }
+
+    static IEnumerable<string> Themes() =>
+        Directory.GetDirectories(Path.Combine(Root, "themes"))
+            .Where(d => File.Exists(Path.Combine(d, "colors.toml")))
+            .Select(d => Path.GetFileName(d)!)
+            .OrderBy(n => n);
+
+    static string Title(string name) =>
+        string.Join(' ', name.Split('-').Select(w => w.Length > 0 ? char.ToUpper(w[0]) + w[1..] : w));
+
+    static string? CurrentTheme() => Prefs(PickerPrefs)?["theme"]?.GetValue<string>();
+
+    static void ApplyRandom()
+    {
+        var current = CurrentTheme();
+        var options = Themes().Where(t => t != current).ToArray();
+        if (options.Length > 0) Apply(options[Random.Shared.Next(options.Length)]);
+    }
+
+    // same applier and app choices as the picker, so both stay in step
+    static void Apply(string theme)
+    {
+        var p = Prefs(PickerPrefs) ?? new JsonObject();
+        var apps = p["apps"] is JsonArray a && a.Count > 0 ? string.Join(',', a.Select(x => x!.GetValue<string>())) : "all";
+        p["theme"] = theme;
+        Save(PickerPrefs, p);
+        var script = Path.Combine(Root, "scripts", "Set-OmarchyTheme.ps1");
+        var proc = Run("powershell.exe", $"-NoProfile -ExecutionPolicy Bypass -File \"{script}\" -Theme {theme} -Apps {apps}");
+        tray?.ShowBalloonTip(2000, "Omarchy", $"Applying {Title(theme)}...", ToolTipIcon.None);
+        if (proc != null)
+        {
+            proc.EnableRaisingEvents = true;
+            // Exited fires on a worker thread; the tray belongs to the UI thread
+            proc.Exited += (_, _) => ui?.Post(_ => tray?.ShowBalloonTip(2000, "Omarchy", $"{Title(theme)} applied", ToolTipIcon.None), null);
+        }
+    }
+
+    static void OpenPicker() =>
+        Run("powershell.exe", $"-NoProfile -ExecutionPolicy Bypass -File \"{Path.Combine(Root, "picker", "OmarchyPicker.ps1")}\"");
+
+    static Process? Run(string file, string args) =>
+        Process.Start(new ProcessStartInfo(file, args) { UseShellExecute = false, CreateNoWindow = true, WindowStyle = ProcessWindowStyle.Hidden });
+
+    static void SetStartup(bool on)
+    {
+        using var k = Registry.CurrentUser.CreateSubKey(RunKey);
+        if (on) k.SetValue("OmarchyThemeSystem", $"\"{Exe}\" --startup"); else k.DeleteValue("OmarchyThemeSystem", false);
+    }
+
+    // a Start menu entry and an Apps & features entry, refreshed on every launch so a moved folder still works
+    static void Register()
+    {
+        try
+        {
+            var lnk = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Programs), "Omarchy Theme System.lnk");
+            dynamic shell = Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell")!)!;
+            var s = shell.CreateShortcut(lnk);
+            s.TargetPath = Exe;
+            s.WorkingDirectory = Path.GetDirectoryName(Exe);
+            s.Description = Name;
+            s.Save();
+            using var k = Registry.CurrentUser.CreateSubKey(UninstallKey);
+            k.SetValue("DisplayName", Name);
+            k.SetValue("DisplayIcon", Exe);
+            k.SetValue("Publisher", "Omarchy Theme System for Windows");
+            k.SetValue("DisplayVersion", File.Exists(Path.Combine(Root, "VERSION")) ? File.ReadAllText(Path.Combine(Root, "VERSION")).Trim().TrimStart('v') : "");
+            k.SetValue("InstallLocation", Root);
+            k.SetValue("UninstallString", $"\"{Exe}\" --uninstall");
+            k.SetValue("NoModify", 1); k.SetValue("NoRepair", 1);
+        }
+        catch { }
+    }
+
+    // removes what the app added to Windows; the theme itself stays until "Normal" is applied in the picker
+    static void Uninstall()
+    {
+        if (MessageBox.Show("Remove Omarchy Theme System from the Start menu, startup and Apps & features?\n\nYour current look stays. To put back your original look first, pick \"Normal\" in the picker.", Name, MessageBoxButtons.OKCancel) != DialogResult.OK) return;
+        foreach (var p in Process.GetProcessesByName(Path.GetFileNameWithoutExtension(Exe)).Where(p => p.Id != Environment.ProcessId)) { try { p.Kill(); } catch { } }
+        SetStartup(false);
+        File.Delete(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Programs), "Omarchy Theme System.lnk"));
+        Registry.CurrentUser.DeleteSubKeyTree(UninstallKey, false);
+        MessageBox.Show($"Done. You can now delete the folder:\n{Root}", Name);
+        Process.Start("explorer.exe", $"\"{Root}\"");
+    }
+
+    static JsonNode? Prefs(string path)
+    {
+        try { return JsonNode.Parse(File.ReadAllText(path)); } catch { return null; }
+    }
+
+    static void Save(string path, JsonNode node)
+    {
+        Directory.CreateDirectory(DataDir);
+        File.WriteAllText(path, node.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
+    }
 }
