@@ -34,10 +34,15 @@ Coordinated Omarchy-style theming across the whole PC. One theme switch updates
 everything below. Palettes are Omarchy's own (`omacom/omarchy` quattro branch).
 **25 themes, 72 real Omarchy wallpapers, 72 icons.**
 
-## Picker (graphical)
-- Double-click `dist\OmarchyThemeSystem.exe`, or use the Desktop shortcut
-  **Omarchy Theme System for Windows** (`Ctrl+Alt+O`), or run `Launch-Picker.vbs`
-  from a source checkout.
+## App and picker
+- Double-click `dist\OmarchyThemeSystem.exe`. It opens the picker and stays in
+  the notification area: right-click the icon for **Random theme**, every theme,
+  **Start with Windows** and **Random theme at startup**. It adds itself to the
+  Start menu and to Apps & features (Uninstall there removes what it added).
+- Or use the Desktop shortcut **Omarchy Theme System for Windows**
+  (`Ctrl+Alt+O`), or run `Launch-Picker.vbs` from a source checkout. Only one
+  picker opens at a time.
+- While a theme applies, the picker shows a progress bar with the app it is on.
 ```powershell
 powershell -ExecutionPolicy Bypass -File "$HOME\omarchy-theme-system-windows\picker\OmarchyPicker.ps1"
 ```

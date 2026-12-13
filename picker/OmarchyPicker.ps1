@@ -3,6 +3,12 @@
 # per-app toggles with install detection, theme install from URL,
 # terminal/editor/browser preview, apply log.
 Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase
+# PS 5.1 reads files without a byte-order mark as ANSI, which garbles names like Rosé Pine
+$PSDefaultParameterValues['Get-Content:Encoding'] = 'UTF8'
+
+# one picker at a time: a second launch brings the open one to the front
+$PickerMutex = New-Object Threading.Mutex($false, 'OmarchyThemeSystemPicker')
+if (-not $PickerMutex.WaitOne(0)) { [void](New-Object -ComObject WScript.Shell).AppActivate('Omarchy Theme System for Windows'); exit }
 
 $Root = Split-Path -Parent (Split-Path -Parent $PSCommandPath)
 if (-not $Root -or $Root -eq "") { throw "Could not resolve the Omarchy project folder from the picker path." }
@@ -16,10 +22,12 @@ $Prefs = $null
 try { $Prefs = Get-Content $PrefsPath -Raw -ErrorAction Stop | ConvertFrom-Json } catch {}
 
 . (Join-Path $Root "scripts\Theme.ps1")
+. (Join-Path $Root "scripts\Colors.ps1")
 $Themes = @(Get-OmarchyThemes $Root)
 
 # integrations\apps.json lists every app in apply order; detect is a PowerShell expression
-$AppDefs = @(Get-Content (Join-Path $Root "integrations\apps.json") -Raw | ConvertFrom-Json | ForEach-Object {
+# the parentheses matter: PS 5.1 pipes a parsed JSON array as one object, which made one checkbox for all apps
+$AppDefs = @((Get-Content (Join-Path $Root "integrations\apps.json") -Raw | ConvertFrom-Json) | ForEach-Object {
   @{ Key = $_.key; Label = $_.label; Note = $_.note; Test = [scriptblock]::Create($_.detect) }
 })
 foreach ($a in $AppDefs) { try { $a.Found = [bool](& $a.Test) } catch { $a.Found = $false } }
@@ -29,6 +37,7 @@ foreach ($a in $AppDefs) { try { $a.Found = [bool](& $a.Test) } catch { $a.Found
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="Omarchy Theme System for Windows" Width="920" Height="680"
         Background="#1a1b26" Foreground="#c0caf5" WindowStartupLocation="CenterScreen">
+  <Window.Resources><SolidColorBrush x:Key="Accent" Color="#7aa2f7"/></Window.Resources>
   <Grid Margin="16">
     <Grid.RowDefinitions>
       <RowDefinition Height="Auto"/>
@@ -48,7 +57,7 @@ foreach ($a in $AppDefs) { try { $a.Found = [bool](& $a.Test) } catch { $a.Found
         </ListBox.ItemsPanel>
         <ListBox.ItemTemplate>
           <DataTemplate>
-            <Border Background="{Binding CardBg}" CornerRadius="8" Padding="12" Margin="0,0,8,0">
+            <Border Background="{Binding CardBg}" CornerRadius="8" Padding="12">
               <StackPanel Width="150"><Image Source="{Binding Preview}" Height="58" Stretch="UniformToFill"/><TextBlock Text="{Binding Label}" Foreground="{Binding CardFg}" Margin="0,8,0,0" FontWeight="SemiBold" TextWrapping="Wrap"/></StackPanel>
             </Border>
           </DataTemplate>
@@ -56,6 +65,14 @@ foreach ($a in $AppDefs) { try { $a.Found = [bool](& $a.Test) } catch { $a.Found
         <ListBox.ItemContainerStyle>
           <Style TargetType="ListBoxItem">
             <Setter Property="Width" Value="180"/><Setter Property="Padding" Value="0"/>
+            <Setter Property="Template"><Setter.Value>
+              <ControlTemplate TargetType="ListBoxItem">
+                <Border x:Name="Ring" BorderThickness="2" BorderBrush="Transparent" CornerRadius="10" Margin="0,0,6,0"><ContentPresenter/></Border>
+                <ControlTemplate.Triggers>
+                  <Trigger Property="IsSelected" Value="True"><Setter TargetName="Ring" Property="BorderBrush" Value="{DynamicResource Accent}"/></Trigger>
+                </ControlTemplate.Triggers>
+              </ControlTemplate>
+            </Setter.Value></Setter>
           </Style>
         </ListBox.ItemContainerStyle>
       </ListBox>
@@ -90,6 +107,7 @@ foreach ($a in $AppDefs) { try { $a.Found = [bool](& $a.Test) } catch { $a.Found
           <WrapPanel x:Name="AppPanel" Orientation="Horizontal"/>
         </ScrollViewer>
         <TextBlock x:Name="Status" Text="Select a theme, tick apps, Apply." Foreground="#7aa2f7" Margin="0,10,0,0" TextWrapping="Wrap"/>
+        <ProgressBar x:Name="Progress" Height="6" Margin="0,6,0,0" Minimum="0" Maximum="1" Visibility="Collapsed" Foreground="#7aa2f7" Background="#16161e" BorderThickness="0"/>
         <TextBox x:Name="LogBox" Height="110" Margin="0,8,0,0" FontFamily="Consolas" FontSize="11" Background="#16161e" Foreground="#787c99" BorderBrush="#292e42" IsReadOnly="True" VerticalScrollBarVisibility="Auto" TextWrapping="Wrap"/>
       </StackPanel>
       </ScrollViewer>
@@ -100,6 +118,7 @@ foreach ($a in $AppDefs) { try { $a.Found = [bool](& $a.Test) } catch { $a.Found
       <Button x:Name="BtnInstall" Content="Install theme" Width="100" Height="32" Margin="8,0,0,0" Background="#16161e" Foreground="#c0caf5" BorderBrush="#292e42"/>
     </StackPanel>
     <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+      <Button x:Name="BtnRandom" Content="Random" Width="80" Height="32" Margin="0,0,8,0" Background="#16161e" Foreground="#c0caf5" BorderBrush="#292e42"/>
       <Button x:Name="BtnApply" Content="Apply" Width="80" Height="32" Margin="0,0,8,0" Background="#7aa2f7" Foreground="#1a1b26" FontWeight="Bold"/>
       <Button x:Name="BtnRestart" Content="Apply + Restart apps" Width="150" Height="32" Margin="0,0,8,0" Background="#bb9af7" Foreground="#1a1b26" FontWeight="Bold"/>
       <Button x:Name="BtnUpdate" Content="Update" Width="80" Height="32" Margin="0,0,8,0" Background="#9ece6a" Foreground="#1a1b26" FontWeight="Bold"/>
@@ -133,6 +152,22 @@ $BtnApply = $win.FindName("BtnApply")
 $BtnRestart = $win.FindName("BtnRestart")
 $BtnUpdate = $win.FindName("BtnUpdate")
 $BtnClose = $win.FindName("BtnClose")
+$BtnRandom = $win.FindName("BtnRandom")
+$Progress = $win.FindName("Progress")
+
+# The XAML is drawn in Tokyo Night. Remember which role each of those colors plays,
+# so every theme repaints the whole window, not just a few named parts.
+$Roles = @{ '#FF1A1B26' = 'bg'; '#FF16161E' = 'dark'; '#FF20212E' = 'dark'; '#FFC0CAF5' = 'fg'; '#FF787C99' = 'muted'
+  '#FF292E42' = 'border'; '#FF7AA2F7' = 'accent'; '#FFBB9AF7' = 'magenta'; '#FF9ECE6A' = 'green' }
+$Painted = New-Object Collections.ArrayList
+function Find-Painted($el) {
+  foreach ($prop in 'Background', 'Foreground', 'BorderBrush') {
+    $p = $el.PSObject.Properties[$prop]
+    if ($p -and $p.Value -is [Windows.Media.SolidColorBrush]) { $r = $Roles[$p.Value.Color.ToString()]; if ($r) { [void]$Painted.Add(@($el, $prop, $r)) } }
+  }
+  foreach ($c in [Windows.LogicalTreeHelper]::GetChildren($el)) { if ($c -is [Windows.DependencyObject]) { Find-Painted $c } }
+}
+Find-Painted $win
 $Search = $win.FindName("Search")
 $ThemeUrl = $win.FindName("ThemeUrl")
 $BtnInstall = $win.FindName("BtnInstall")
@@ -223,6 +258,29 @@ foreach ($a in $AppDefs) {
 
 function Brush($hex) { try { return (New-Object Windows.Media.BrushConverter).ConvertFromString($hex) } catch { return $null } }
 
+# text color that stays readable on $on: the wanted color, else the theme's foreground or background
+function Readable($t, $want, $on) {
+  foreach ($c in $want, $t.foregroundBright, $t.background) { if ($c -and (Get-Contrast $c $on) -ge 3) { return $c } }
+  return $want
+}
+function Hex($brush) { '#' + $brush.Color.ToString().Substring(3) }
+# self-theme the whole picker to the selection: backgrounds first, then text that reads on them
+function Paint-Window($t) {
+  $dark = $t.backgroundDark
+  $role = @{ bg = $t.background; dark = $dark; border = $t.extra.border; magenta = $t.magenta; green = $t.green
+    accent = (Readable $t $t.accent $t.background); muted = (Readable $t (Get-Muted $t) $dark); fg = (Readable $t $t.foregroundBright $dark) }
+  try {
+    foreach ($x in $Painted) { if ($x[1] -ne 'Foreground') { $x[0].($x[1]) = Brush $role[$x[2]] } }
+    foreach ($x in $Painted) {
+      if ($x[1] -ne 'Foreground') { continue }
+      $on = if ($x[0] -is [Windows.Controls.Control] -and $x[0].Background -is [Windows.Media.SolidColorBrush]) { Hex $x[0].Background } else { $t.background }
+      $x[0].Foreground = Brush (Readable $t $role[$x[2]] $on)
+    }
+    foreach ($cb in $AppPanel.Children) { $cb.Foreground = Brush $role.fg; $cb.Background = Brush $dark }
+    $win.Resources['Accent'] = Brush $role.accent
+  } catch {}
+}
+
 function Show-Theme($t) {
   $WallBox.Items.Clear()
   $script:WallPaths = @()
@@ -266,7 +324,7 @@ function Show-Theme($t) {
   $r = New-Object Windows.Documents.Run("~ ")
   $r.Foreground = Brush $t.white; $TermLine1.Inlines.Add($r)
   $r = New-Object Windows.Documents.Run("omarchy ")
-  $r.Foreground = Brush $t.accent; $r.FontWeight = "Bold"; $TermLine1.Inlines.Add($r)
+  $r.Foreground = Brush (Readable $t $t.accent $t.background); $r.FontWeight = "Bold"; $TermLine1.Inlines.Add($r)
   $r = New-Object Windows.Documents.Run("on ")
   $r.Foreground = Brush $t.white; $TermLine1.Inlines.Add($r)
   $r = New-Object Windows.Documents.Run("main")
@@ -275,19 +333,7 @@ function Show-Theme($t) {
   # char code, not the literal: PS 5.1 reads this BOM-less file as ANSI
   $r = New-Object Windows.Documents.Run("$([char]0x276F) nw --theme $($t.name)")
   $r.Foreground = Brush $t.green; $TermLine2.Inlines.Add($r)
-  # self-theme the picker chrome to the selection
-  try {
-    $win.Background = Brush $t.background
-    $win.Foreground = Brush $t.foregroundBright
-    $win.FindName("AppScroll").Background = Brush $t.backgroundDark
-    foreach ($cb in $AppPanel.Children) { $cb.Foreground = $win.Foreground; $cb.Background = Brush $t.backgroundDark }
-    $ThemeList.Background = Brush $t.backgroundDark
-    $ThemeList.Foreground = Brush $t.foregroundBright
-    $LogBox.Background = Brush $t.backgroundDark
-    $BtnApply.Background = Brush $t.accent
-    $BtnApply.Foreground = Brush $t.background
-    $Status.Foreground = Brush $t.accent
-  } catch {}
+  Paint-Window $t
   # wallpapers for this theme: theme art first, then the user's own pictures
   foreach ($p in Get-Wallpapers $t) {
     $label = Split-Path $p -Leaf
@@ -329,7 +375,8 @@ function Get-ResultSummary {
 
 function Show-LogTail {
   try {
-    $latest = Get-ChildItem (Join-Path $LogDir "*.log") -ErrorAction Stop | Sort-Object LastWriteTime -Descending | Select-Object -First 1
+    # only this run's log, so the progress bar never reads the last run's steps
+    $latest = Get-ChildItem (Join-Path $LogDir "*.log") -ErrorAction Stop | Where-Object { $_.LastWriteTime -ge $script:StartedAt } | Sort-Object LastWriteTime -Descending | Select-Object -First 1
     if ($latest) { $LogBox.Text = (Get-Content $latest.FullName -Tail 30) -join "`r`n"; $LogBox.ScrollToEnd() }
   } catch {}
 }
@@ -337,11 +384,19 @@ function Show-LogTail {
 # The applier runs as its own hidden process and a timer follows its log,
 # so the window stays responsive instead of freezing until it finishes.
 $Proc = $null
+$StartedAt = [datetime]::MinValue
 $Timer = New-Object Windows.Threading.DispatcherTimer
 $Timer.Interval = [TimeSpan]::FromMilliseconds(600)
 $Timer.Add_Tick({
   Show-LogTail
-  if ($script:Proc.HasExited) { $Timer.Stop(); $Status.Text = $script:DoneText + (Get-ResultSummary) }
+  # the applier logs "[step 3/12] Discord" before each app
+  $step = [regex]::Matches($LogBox.Text, '\[step (\d+)/(\d+)\] (.+)') | Select-Object -Last 1
+  if ($step) {
+    $Progress.Maximum = [int]$step.Groups[2].Value
+    $Progress.Value = [int]$step.Groups[1].Value - 1
+    $Status.Text = "$($script:BusyText) $($step.Groups[3].Value.Trim()) ($($step.Groups[1].Value) of $($step.Groups[2].Value))"
+  }
+  if ($script:Proc.HasExited) { $Timer.Stop(); $Progress.Value = $Progress.Maximum; $Status.Text = $script:DoneText + (Get-ResultSummary) }
 })
 
 function Start-Applier($argList, $busyText, $doneText) {
@@ -349,7 +404,10 @@ function Start-Applier($argList, $busyText, $doneText) {
   $keys = Selected-Apps
   if ($keys.Count -eq 0) { $Status.Text = "Tick at least one app first."; return }
   $Status.Text = $busyText
+  $script:BusyText = $busyText
+  $script:StartedAt = Get-Date
   $script:DoneText = $doneText
+  $Progress.Value = 0; $Progress.Visibility = 'Visible'
   try {
     $script:Proc = Start-Process powershell -WindowStyle Hidden -PassThru -ArgumentList (@('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$ApplyScript`"", '-Apps', ($keys -join ',')) + $argList)
     $Timer.Start()
@@ -405,6 +463,10 @@ $BtnInstall.Add_Click({
   $Status.Text = "Theme installed. It's in the list now."
 })
 $BtnClose.Add_Click({ $win.Close() })
+$BtnRandom.Add_Click({
+  $pick = @($Shown | Where-Object { $_ -and $_ -ne (Get-SelectedTheme) }) | Get-Random
+  if ($pick) { $ThemeList.SelectedIndex = [array]::IndexOf($Shown, $pick); $ThemeList.ScrollIntoView($ThemeList.SelectedItem); Apply-Theme $pick }
+})
 
 $Search.Add_TextChanged({ Refresh-List })
 # keys work while typing in the search box, like Omarchy's picker
