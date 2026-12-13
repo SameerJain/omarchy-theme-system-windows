@@ -1,6 +1,31 @@
 # Sourced by scripts\Set-OmarchyTheme.ps1, which provides $T, $Restore, $O, $B and the helpers.
 # ---------- Obsidian (per-theme snippet switch) ----------
 try {
+  $vaults = @()
+  try {
+    $oj = Get-Content "$env:APPDATA\obsidian\obsidian.json" -Raw | ConvertFrom-Json
+    foreach ($v in $oj.vaults.PSObject.Properties) { $vaults += $v.Value.path }
+  } catch {}
+  $vaults = $vaults | Select-Object -Unique
+  $wantBt = if ($T.windows.personalizeAppsLight -eq 1) { 'light' } else { 'dark' }
+  $needsOb = $false
+  foreach ($vault in $vaults) {
+    $app = Join-Path $vault ".obsidian\appearance.json"
+    if (-not (Test-Path $app)) { continue }
+    try {
+      $a = Get-Content $app -Raw | ConvertFrom-Json
+      $has = @($a.enabledCssSnippets) -contains "omarchy-$Theme"
+      $aj = Join-Path (Split-Path $app -Parent) "app.json"
+      $ajOk = $true
+      if (Test-Path $aj) { $ajOk = ((Get-Content $aj -Raw | ConvertFrom-Json).baseTheme -eq $wantBt) }
+      if ($Restore) { if (@($a.enabledCssSnippets | Where-Object { $_ -like 'omarchy-*' }).Count -gt 0) { $needsOb = $true } }
+      elseif (-not ($has -and $ajOk)) { $needsOb = $true }
+    } catch { $needsOb = $true }
+  }
+  if (-not $needsOb -and -not $Restore) {
+    Write-Host "  Obsidian vault -> already omarchy-$Theme" -ForegroundColor DarkGray
+    return
+  }
   # Obsidian keeps appearance.json in memory and writes it back on exit, so close it first.
   # Close gently so it saves the note being typed; force only if it hangs.
   $obProcs = @(Get-Process Obsidian -ErrorAction SilentlyContinue)
@@ -11,12 +36,6 @@ try {
     for ($i = 0; $i -lt 20 -and (Get-Process Obsidian -ErrorAction SilentlyContinue); $i++) { Start-Sleep -Milliseconds 500 }
     Get-Process Obsidian -ErrorAction SilentlyContinue | Stop-Process -Force
   }
-  $vaults = @()
-  try {
-    $oj = Get-Content "$env:APPDATA\obsidian\obsidian.json" -Raw | ConvertFrom-Json
-    foreach ($v in $oj.vaults.PSObject.Properties) { $vaults += $v.Value.path }
-  } catch {}
-  $vaults = $vaults | Select-Object -Unique
   foreach ($vault in $vaults) {
     $app = Join-Path $vault ".obsidian\appearance.json"
     $snip = Join-Path $vault ".obsidian\snippets\omarchy-$Theme.css"

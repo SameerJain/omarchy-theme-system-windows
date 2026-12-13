@@ -39,16 +39,23 @@ public class OmarchyImmersive {
     Write-Host "  Windows accent -> default blue, accent on taskbar again" -ForegroundColor Green
   } else {
   $accentDword = HexToAccentDword $T.accent
-  Set-ItemProperty -Path "HKCU:\SOFTWARE\Microsoft\Windows\DWM" -Name "AccentColor" -Value $accentDword -Type DWord
-  Set-ItemProperty -Path "HKCU:\SOFTWARE\Microsoft\Windows\DWM" -Name "ColorPrevalence" -Value 1 -Type DWord
   $light = $T.windows.personalizeAppsLight
   if ($null -eq $light) { $light = 0 }
   $sysLight = $T.windows.personalizeSystemLight
   if ($null -eq $sysLight) { $sysLight = 0 }
+  $taskPrev = if ([int]$sysLight -eq 0) { 1 } else { 0 }
+  $curAccent = Get-Reg $dwm 'AccentColor' 0
+  $curApps = Get-Reg $per 'AppsUseLightTheme' -1
+  $curSys = Get-Reg $per 'SystemUsesLightTheme' -1
+  $curPrev = Get-Reg $per 'ColorPrevalence' -1
+  if (($curAccent -eq $accentDword) -and ($curApps -eq [int]$light) -and ($curSys -eq [int]$sysLight) -and ($curPrev -eq $taskPrev)) {
+    Write-Host "  Windows accent -> $($T.accent) (already set)" -ForegroundColor DarkGray
+  } else {
+  Set-ItemProperty -Path "HKCU:\SOFTWARE\Microsoft\Windows\DWM" -Name "AccentColor" -Value $accentDword -Type DWord
+  Set-ItemProperty -Path "HKCU:\SOFTWARE\Microsoft\Windows\DWM" -Name "ColorPrevalence" -Value 1 -Type DWord
   Set-ItemProperty -Path "HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\Themes\Personalize" -Name "AppsUseLightTheme" -Value ([int]$light) -Type DWord
   Set-ItemProperty -Path "HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\Themes\Personalize" -Name "SystemUsesLightTheme" -Value ([int]$sysLight) -Type DWord
   # Taskbar shows accent only in dark mode (Windows blocks it in light mode), so follow systemLight.
-  $taskPrev = if ([int]$sysLight -eq 0) { 1 } else { 0 }
   Set-ItemProperty -Path "HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\Themes\Personalize" -Name "ColorPrevalence" -Value $taskPrev -Type DWord
   # AccentPalette: idx0-2 accent tints, idx3 accent, idx4 taskbar shade (75% bg + 25% accent), idx5-6 darker, idx7 bg.
   $aRgb = Get-Rgb $T.accent; $bgRgb = Get-Rgb $T.background; $wht = @(255,255,255); $blk = @(0,0,0)
@@ -60,6 +67,7 @@ public class OmarchyImmersive {
   Set-ItemProperty $acc -Name "StartColorMenu" -Value (Rgb-Dword $palRgb[4]) -Type DWord
   Set-ImmersiveBroadcast
   Write-Host "  Windows accent -> $($T.accent) | dark mode (appsLight=$light) taskbar shade applied live" -ForegroundColor Green
+  }
   }
 } catch { Write-Warning "Windows accent failed: $_" }
 
@@ -74,6 +82,10 @@ try {
   $style = "10"
   if ($Restore) { $wall = $B.wallpaper; $style = $O.wallpaperStyle }
   if ($wall -and (Test-Path $wall)) {
+    $curWall = Get-Reg "HKCU:\Control Panel\Desktop" 'Wallpaper' ''
+    if (-not $Restore -and ($curWall -eq $wall)) {
+      Write-Host "  Wallpaper -> already $wall" -ForegroundColor DarkGray
+    } else {
     Add-Type @"
 using System.Runtime.InteropServices;
 public class Wall {
@@ -86,6 +98,7 @@ public class Wall {
     Set-ItemProperty -Path "HKCU:\Control Panel\Desktop" -Name "TileWallpaper" -Value "0"
     [Wall]::SystemParametersInfo(20, 0, $wall, 3) | Out-Null
     Write-Host "  Wallpaper -> $wall" -ForegroundColor Green
+    }
   } elseif ($Restore) { Write-Host "  Original wallpaper missing: $wall, skipped" -ForegroundColor Yellow }
   else { Write-Host "  No Omarchy wallpaper for $Theme, current one kept" -ForegroundColor DarkGray }
   }

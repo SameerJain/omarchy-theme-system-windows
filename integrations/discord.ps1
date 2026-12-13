@@ -71,10 +71,12 @@ try {
       elseif ($s.plugins.PSObject.Properties['ClientTheme']) { $s.plugins.ClientTheme = $orig } else { $s.plugins | Add-Member ClientTheme $orig }
     } else {
       $themesOn += 'omarchy.css'
-      # the color here is only a fallback: the theme file's --theme-h/s/l win
+      # the color here is only a first-run fallback: the omarchy.css --theme-h/s/l win live,
+      # so don't touch it on later switches or every theme change would restart Discord
       $ct = $s.plugins.ClientTheme
       if (-not $ct) { $s.plugins | Add-Member ClientTheme ([pscustomobject]@{ enabled = $true; color = $T.background.TrimStart('#') }) }
-      elseif ($ct.PSObject.Properties['enabled']) { $ct.enabled = $true } else { $ct | Add-Member enabled $true }
+      elseif ($ct.PSObject.Properties['enabled']) { if (-not $ct.enabled) { $ct.enabled = $true } }
+      else { $ct | Add-Member enabled $true }
     }
     # set in place so restore keeps Vencord's key order
     if ($s.PSObject.Properties['enabledThemes']) { $s.enabledThemes = $themesOn } elseif ($themesOn) { $s | Add-Member enabledThemes $themesOn }
