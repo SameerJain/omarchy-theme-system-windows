@@ -49,16 +49,21 @@ try {
     $gc = "$env:USERPROFILE\.gitconfig"
     if (Test-Path $gc) {
       Backup-File $gc
-      & git config --global delta.syntax-theme $syn
+      $curSyn = (& git config --global --get delta.syntax-theme 2>$null | Select-Object -First 1)
+      if ($curSyn -ne $syn) { & git config --global delta.syntax-theme $syn }
       Write-Host "  delta -> $syn" -ForegroundColor Green
     }
     # fzf finder colors (user env, picked up by new shells)
     $fzf = "--color=fg:#$($T.foreground.TrimStart('#')),bg:#$($T.background.TrimStart('#')),hl:#$($T.accent.TrimStart('#')),fg+:#$($T.foregroundBright.TrimStart('#')),bg+:#$($T.selectionBackground.TrimStart('#')),hl+:#$($T.accent.TrimStart('#')),info:#$($T.yellow.TrimStart('#')),prompt:#$($T.green.TrimStart('#')),pointer:#$($T.cyan.TrimStart('#')),marker:#$($T.magenta.TrimStart('#')),spinner:#$($T.cyan.TrimStart('#')),header:#$($Muted.TrimStart('#'))"
-    [Environment]::SetEnvironmentVariable('FZF_DEFAULT_OPTS', $fzf, 'User')
+    if ([Environment]::GetEnvironmentVariable('FZF_DEFAULT_OPTS', 'User') -ne $fzf) {
+      [Environment]::SetEnvironmentVariable('FZF_DEFAULT_OPTS', $fzf, 'User')
+    }
     Write-Host "  fzf -> palette ($($T.displayName))" -ForegroundColor Green
     # eza file colors (LS_COLORS style user env)
     $eza = "di=1;38;2;$(HexToRgb $T.accent):fi=38;2;$(HexToRgb $T.foreground):ex=38;2;$(HexToRgb $T.green):ln=38;2;$(HexToRgb $T.cyan):or=38;2;$(HexToRgb $T.red):pi=38;2;$(HexToRgb $T.yellow):so=38;2;$(HexToRgb $T.magenta):*.zip=38;2;$(HexToRgb $T.yellow):*.7z=38;2;$(HexToRgb $T.yellow):*.png=38;2;$(HexToRgb $T.magenta):*.jpg=38;2;$(HexToRgb $T.magenta)"
-    [Environment]::SetEnvironmentVariable('EZA_COLORS', $eza, 'User')
+    if ([Environment]::GetEnvironmentVariable('EZA_COLORS', 'User') -ne $eza) {
+      [Environment]::SetEnvironmentVariable('EZA_COLORS', $eza, 'User')
+    }
     Write-Host "  eza -> palette ($($T.displayName))" -ForegroundColor Green
     # mintty (Git Bash) palette file
     $mrc = "$env:USERPROFILE\.minttyrc"

@@ -20,21 +20,26 @@
     }
     # one pass, so a theme color that happens to equal another key is never swapped twice
     $rx = (@($map.Keys) | ForEach-Object { [regex]::Escape($_) }) -join '|'
+    $cssChanged = $false
     foreach ($f in 'styles.css', 'popup.css') {
       $css = [IO.File]::ReadAllText((Join-Path $vend $f))
       if ($rx) { $css = [regex]::Replace($css, $rx, { param($m) $v = $map[$m.Value.ToLower()]; if ($v) { $v } else { $m.Value } }, 'IgnoreCase') }
-      [IO.File]::WriteAllText((Join-Path $zpack $f), $css, (New-Object Text.UTF8Encoding $false))
+      $dest = Join-Path $zpack $f
+      $cur = if (Test-Path $dest) { [IO.File]::ReadAllText($dest) } else { '' }
+      if ($cur -ne $css) { [IO.File]::WriteAllText($dest, $css, (New-Object Text.UTF8Encoding $false)); $cssChanged = $true }
     }
     # after a git pull in vendor\omarchy-wm the Tokyo Night values may change and nothing would match
     if (-not $Restore -and (Get-Content (Join-Path $zpack 'styles.css') -Raw) -notmatch "--accent:\s*$([regex]::Escape($T.accent))") { Write-Warning "Bar colors didn't change: vendor\omarchy-wm\zebar\omarchy\styles.css no longer uses the Tokyo Night values this maps" }
     # borders: only the two color lines change, so your own GlazeWM edits stay
+    $gwmChanged = $false
     if (Test-Path $gwm) {
       $y = [IO.File]::ReadAllText($gwm)
+      $origY = $y
       $y = ([regex]"(?s)(focused_window:.*?color:\s*')#[0-9A-Fa-f]{6}").Replace($y, '${1}' + $focus, 1)
       $y = ([regex]"(?s)(other_windows:.*?color:\s*')#[0-9A-Fa-f]{6}").Replace($y, '${1}' + $other, 1)
-      [IO.File]::WriteAllText($gwm, $y, (New-Object Text.UTF8Encoding $false))
+      if ($y -ne $origY) { [IO.File]::WriteAllText($gwm, $y, (New-Object Text.UTF8Encoding $false)); $gwmChanged = $true }
       $cli = "$env:ProgramFiles\glzr.io\GlazeWM\cli\glazewm.exe"
-      if ((Get-Process glazewm -ErrorAction SilentlyContinue) -and (Test-Path $cli)) {
+      if (($cssChanged -or $gwmChanged) -and (Get-Process glazewm -ErrorAction SilentlyContinue) -and (Test-Path $cli)) {
         & $cli command wm-reload-config | Out-Null
         # Zebar reads the CSS when a widget opens, so restart it. GlazeWM starts it, as at sign-in:
         # started from here it would belong to this console and log into it
@@ -42,5 +47,9 @@
         & $cli command shell-exec zebar | Out-Null
       }
     }
-    Write-Host "  Tiling WM bar + borders -> $(if ($Restore) { 'Tokyo Night (its own look)' } else { $T.displayName }) (focus $focus)" -ForegroundColor Green
+    if ($cssChanged -or $gwmChanged) {
+      Write-Host "  Tiling WM bar + borders -> $(if ($Restore) { 'Tokyo Night (its own look)' } else { $T.displayName }) (focus $focus)" -ForegroundColor Green
+    } else {
+      Write-Host "  Tiling WM bar + borders -> already $(if ($Restore) { 'Tokyo Night' } else { $T.displayName })" -ForegroundColor DarkGray
+    }
   }

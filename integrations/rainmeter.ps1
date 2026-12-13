@@ -12,7 +12,7 @@ try {
   } else {
     New-Item $skinDir -ItemType Directory -Force | Out-Null
     # Rainmeter colors have no #
-    @("; created by Omarchy for Windows - $($T.displayName): clock + date + accent bar",
+    $ini = @("; created by Omarchy for Windows - $($T.displayName): clock + date + accent bar",
       "[Rainmeter]", "Update=1000", "AccurateText=1",
       "[Variables]", "Accent=$($T.accent.TrimStart('#'))", "Fg=$($T.foreground.TrimStart('#'))", "FgBright=$($T.foregroundBright.TrimStart('#'))",
       "[MeasureTime]", "Measure=Time", "Format=%H:%M",
@@ -21,15 +21,22 @@ try {
       "[Clock]", "Meter=String", "MeasureName=MeasureTime", "X=0", "Y=8", "FontFace=JetBrainsMono Nerd Font",
       "FontColor=#FgBright#", "FontSize=42", "FontWeight=600", "AntiAlias=1", "Text=%1",
       "[Date]", "Meter=String", "MeasureName=MeasureDate", "X=0", "Y=0R", "FontFace=JetBrainsMono Nerd Font",
-      "FontColor=#Fg#", "FontSize=13", "AntiAlias=1", "Text=%1") -join "`r`n" |
-      Set-Content (Join-Path $skinDir "Omarchy.ini") -Encoding Unicode
+      "FontColor=#Fg#", "FontSize=13", "AntiAlias=1", "Text=%1") -join "`r`n"
+    $iniPath = Join-Path $skinDir "Omarchy.ini"
+    $curIni = if (Test-Path $iniPath) { (Get-Content $iniPath -Raw -Encoding Unicode).Trim() } else { '' }
+    if ($curIni.Trim() -eq $ini.Trim()) {
+      Write-Host "  Rainmeter -> Omarchy skin ($($T.displayName), already set)" -ForegroundColor DarkGray
+    } else {
+    $ini |
+      Set-Content $iniPath -Encoding Unicode
     # commands only reach a running Rainmeter
-    if (-not (Get-Process Rainmeter -ErrorAction SilentlyContinue)) { Start-Process $rmExe; Start-Sleep -Seconds 3 }
+    if (-not (Get-Process Rainmeter -ErrorAction SilentlyContinue)) { Start-Process $rmExe; Start-Sleep -Seconds 1 }
     # Rainmeter only sees a new skin folder after a refresh, so refresh first, then switch it on
     & $rmExe "!RefreshApp"
-    Start-Sleep -Seconds 2
+    Start-Sleep -Milliseconds 500
     & $rmExe "!ActivateConfig" "Omarchy" "Omarchy.ini"
     & $rmExe "!Refresh" "Omarchy"
     Write-Host "  Rainmeter -> Omarchy skin ($($T.displayName))" -ForegroundColor Green
+    }
   }
 } catch { Write-Warning "Rainmeter failed: $_" }
