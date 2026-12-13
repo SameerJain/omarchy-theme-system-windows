@@ -407,7 +407,7 @@ function Start-Applier($argList, $busyText, $doneText) {
   $script:BusyText = $busyText
   $script:StartedAt = Get-Date
   $script:DoneText = $doneText
-  $Progress.Value = 0; $Progress.Visibility = 'Visible'
+  $Progress.IsIndeterminate = $false; $Progress.Value = 0; $Progress.Visibility = 'Visible'
   try {
     $script:Proc = Start-Process powershell -WindowStyle Hidden -PassThru -ArgumentList (@('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$ApplyScript`"", '-Apps', ($keys -join ',')) + $argList)
     $Timer.Start()
@@ -443,12 +443,35 @@ $ThemeList.Add_SelectionChanged({ Show-Theme (Get-SelectedTheme) })
 $WallBox.Add_SelectionChanged({ Show-WallPreview $script:WallPaths[$WallBox.SelectedIndex] })
 $BtnApply.Add_Click({ Apply-Theme (Get-SelectedTheme) })
 $BtnRestart.Add_Click({ Apply-Theme (Get-SelectedTheme) -Restart })
+# the updater runs hidden and leaves one result line; the picker stays open and says what happened
+$UpdateTimer = New-Object Windows.Threading.DispatcherTimer
+$UpdateTimer.Interval = [TimeSpan]::FromMilliseconds(500)
+$UpdateTimer.Add_Tick({
+  if (-not $script:UpdateProc.HasExited) { return }
+  $UpdateTimer.Stop(); $BtnUpdate.IsEnabled = $true; $Progress.Visibility = 'Collapsed'; $Progress.IsIndeterminate = $false
+  $state, $text = ((Get-Content $script:UpdateResult -Raw -ErrorAction SilentlyContinue) -replace '\s+$', '') -split '\|', 2
+  Remove-Item $script:UpdateResult -Force -ErrorAction SilentlyContinue
+  switch ($state) {
+    'uptodate' { $Status.Text = "You're on the latest version ($text)." }
+    'updated' {
+      $Status.Text = "Updated to $text. Reopening..."
+      Start-Process powershell -WindowStyle Hidden -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$PSCommandPath`"")
+      $PickerMutex.ReleaseMutex(); $win.Close()
+    }
+    'error' { $Status.Text = $text }
+    default { $Status.Text = "The update check stopped unexpectedly. Try again in a moment." }
+  }
+})
 $BtnUpdate.Add_Click({
-  $Status.Text = "Updating the picker..."
+  $BtnUpdate.IsEnabled = $false
+  $Status.Text = "Checking for updates..."
+  $Progress.Visibility = 'Visible'; $Progress.IsIndeterminate = $true
+  $script:UpdateResult = Join-Path $env:TEMP "omarchy-update-$PID.txt"
+  Remove-Item $script:UpdateResult -Force -ErrorAction SilentlyContinue
   try {
-    Start-Process powershell -WindowStyle Hidden -ArgumentList @('-NoProfile','-ExecutionPolicy','Bypass','-File',"$Root\scripts\Update-OmarchyThemePicker.ps1",'-Restart')
-    $win.Close()
-  } catch { $Status.Text = "Update failed: $_" }
+    $script:UpdateProc = Start-Process powershell -WindowStyle Hidden -PassThru -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$Root\scripts\Update-OmarchyThemePicker.ps1`"", '-ResultFile', "`"$script:UpdateResult`"")
+    $UpdateTimer.Start()
+  } catch { $BtnUpdate.IsEnabled = $true; $Progress.Visibility = 'Collapsed'; $Status.Text = "Couldn't start the updater: $($_.Exception.Message)" }
 })
 $BtnInstall.Add_Click({
   $url = $ThemeUrl.Text.Trim()
