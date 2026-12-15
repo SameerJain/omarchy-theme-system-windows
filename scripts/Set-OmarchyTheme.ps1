@@ -176,12 +176,28 @@ try { Start-Transcript -Path (Join-Path $LogDir ("$LogName-" + (Get-Date -Format
 # `cursor --install-extension` reports "not found". Same engine: copy the installed
 # VS Code extension folder into Cursor's extensions folder instead.
 function Copy-ExtFromVsCode($ext) {
+  # Cursor alone (vs Code) also keeps an extensions.json registry, so registering
+  # the copied folder there is what makes `cursor --list-extensions` see it.
   try {
     $src = Get-ChildItem (Join-Path $env:USERPROFILE '.vscode\extensions') -Directory -Filter "$ext-*" -ErrorAction SilentlyContinue | Select-Object -First 1
     if (-not $src) { return $false }
     $dstDir = Join-Path $env:USERPROFILE '.cursor\extensions'
     New-Item $dstDir -ItemType Directory -Force | Out-Null
     Copy-Item $src.FullName (Join-Path $dstDir $src.Name) -Recurse -Force
+    $ver = $src.Name.Substring($ext.Length + 1)
+    $reg = Join-Path $dstDir 'extensions.json'
+    $have = @()
+    if (Test-Path $reg) { try { $have = @(Get-Content $reg -Raw -Encoding UTF8 | ConvertFrom-Json) } catch { $have = @() } }
+    if (-not ($have | Where-Object { $_.identifier.id -eq $ext })) {
+      $have += [pscustomobject][ordered]@{
+        identifier = [pscustomobject]@{ id = $ext }
+        version = $ver
+        location = [pscustomobject][ordered]@{ '$mid' = 1; path = "/c:/Users/$env:USERNAME/.cursor/extensions/$($src.Name)"; scheme = 'file' }
+        relativeLocation = $src.Name
+        metadata = [pscustomobject][ordered]@{ installedTimestamp = [int64]([DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()); pinned = $true; source = 'vsix' }
+      }
+      [IO.File]::WriteAllText($reg, ($have | ConvertTo-Json -Depth 50), (New-Object Text.UTF8Encoding $false))
+    }
     return $true
   } catch { return $false }
 }
