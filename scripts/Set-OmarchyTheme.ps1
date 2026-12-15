@@ -235,7 +235,7 @@ public static class OmarchyNative {
   // IDesktopWallpaper (shell COM) can, and sets Fit independently per display.
   // Interface order is the documented vtable order; Position: 0 center, 1 tile,
   // 2 stretch, 3 fit, 4 fill, 5 span.
-  [ComImport, Guid("B47B6FC7-2C03-4F8D-8E3D-788E1C10917A"), InterfaceIsIUnknown]
+  [ComImport, Guid("B47B6FC7-2C03-4F8D-8E3D-788E1C10917A"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
   private interface IDesktopWallpaper {
     [PreserveSig] int SetWallpaper([MarshalAs(UnmanagedType.LPWStr)] string monitorId, [MarshalAs(UnmanagedType.LPWStr)] string file);
     [PreserveSig] int GetWallpaper([MarshalAs(UnmanagedType.LPWStr)] string monitorId, [MarshalAs(UnmanagedType.LPWStr)] out string path);
@@ -266,7 +266,8 @@ public static class OmarchyNative {
       uint count = 0;
       if (wp.GetMonitorDevicePathCount(out count) != 0 || count == 0) return false;
       for (uint i = 0; i < count; i++) {
-        if (wp.GetMonitorDevicePathAt(i, out IntPtr path) != 0) continue;
+        IntPtr path;
+        if (wp.GetMonitorDevicePathAt(i, out path) != 0) continue;
         try {
           string id = Marshal.PtrToStringUni(path);
           wp.SetWallpaper(id, images[i % images.Length]);
