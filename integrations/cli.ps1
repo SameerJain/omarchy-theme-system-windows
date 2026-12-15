@@ -1,5 +1,6 @@
 # Sourced by scripts\Set-OmarchyTheme.ps1, which provides $T, $Restore, $O, $B and the helpers.
 # ---------- CLI tools (bat + delta + fzf + eza + mintty, all follow the palette) ----------
+if ($env:OMARCHY_TEST) { Write-Host "  CLI tools: skipped in sandbox test (real User env + git config)" -ForegroundColor DarkGray; return }
 try {
   # bat/delta share bat's syntax-theme registry (verified via bat --list-themes / delta --list-syntax-themes)
   $batMap = @{

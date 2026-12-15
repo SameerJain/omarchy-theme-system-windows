@@ -5,8 +5,8 @@ $ErrorActionPreference = 'Stop'
 $Root = Split-Path -Parent $PSScriptRoot
 $Sandbox = Join-Path ([IO.Path]::GetTempPath()) "omarchy-test-$([guid]::NewGuid().ToString('N').Substring(0,8))"
 # Obsidian and Vencord rewrite their own JSON layout, so those files compare by content, not bytes
-$Reformatted = '\\(appearance|app)\.json$|\\Vencord\\settings\\settings\.json$|\\LocalState\\settings\.json$|\\\.config\\opencode\\cli\.json$|\\\.claude\\settings\.json$'
-$Apps = 'vscode,cursor,obsidian,firefox,zen,alacritty,wezterm,nvim,discord,terminal,opencode,claude'
+$Reformatted = '\\(appearance|app)\.json$|\\Vencord\\settings\\settings\.json$|\\LocalState\\settings\.json$|\\\.config\\opencode\\cli\.json$|\\\.claude\\settings\.json$|\\Microsoft\\PowerToys\\settings\.json$'
+$Apps = 'vscode,cursor,obsidian,firefox,zen,thunderbird,alacritty,wezterm,nvim,discord,terminal,opencode,claude,powertoys,starship,jetbrains'
 
 $files = [ordered]@{
   'AppData\Code\User\settings.json' = "{`n  // my settings`n  `"editor.fontSize`": 14,`n  `"workbench.colorTheme`": `"Monokai`",`n  `"workbench.colorCustomizations`": { `"editor.background`": `"#000000`" },`n}`n"
@@ -20,11 +20,17 @@ $files = [ordered]@{
   'AppData\zen\Profiles\z\prefs.js' = "user_pref(`"toolkit.legacyUserProfileCustomizations.stylesheets`", false);`n"
   'AppData\alacritty\alacritty.toml' = "[window]`nopacity = 0.9`n"
   'Home\.config\wezterm\wezterm.lua' = "return {}`n"
-  'LocalAppData\nvim\lua\plugins\mine.lua' = "return {}`n"
+  'LocalAppData\nvim\init.lua' = "-- mine`n"
   'AppData\Vencord\settings\settings.json' = '{"autoUpdate": true, "enabledThemes": ["mine.css"], "plugins": {"ClientTheme": {"enabled": false, "color": "313338"}, "Other": {"enabled": true}}}'
   'LocalAppData\Packages\Microsoft.WindowsTerminal_8wekyb3d8bbwe\LocalState\settings.json' = '{"defaultProfile":"{61c54bbd-c2c6-5271-96e7-009a87ff44bf}","profiles":{"defaults":{},"list":[]},"schemes":[{"name":"Campbell","background":"#0C0C0C"}]}'
   'Home\.config\opencode\cli.json' = '{"model":"test","theme":{"name":"tokyonight","mode":"dark"}}'
   'Home\.claude\settings.json' = '{"env":{"FOO":"bar"},"permissions":{"allow":["Bash(ls)"]}}'
+  'AppData\Thunderbird\profiles.ini' = "[Profile0]`nIsRelative=1`nPath=Profiles/t`n"
+  'AppData\Thunderbird\Profiles\t\prefs.js' = "user_pref(`"mail.ui.theme`", 0);`n"
+  'AppData\Thunderbird\Profiles\t\chrome\userChrome.css' = "/* mine */`n"
+  'LocalAppData\Microsoft\PowerToys\settings.json' = '{"version":"0.0","theme":"system","general":{"startup":false}}'
+  'Home\.config\starship.toml' = 'format = "$directory"`n'
+  'AppData\JetBrains\IntelliJIdea2024\options\colors.scheme.xml' = '<application><component name="LafManager"><global_color_scheme name="Darcula" /></component></application>'
 }
 
 function Snapshot {

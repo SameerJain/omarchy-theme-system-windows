@@ -12,8 +12,9 @@ try {
     # our block: the marker line, then only palette lines (older versions also had palette = inside it)
     $st = $st -replace '(?m)^# >>> Omarchy [^\r\n]*palette <<<\r?\n(?:(?:\[palettes\.omarchy\]|\w+ = "#[0-9A-Fa-f]{6}")\r?\n?)*', ''
     if ($Restore) {
-      ($st.TrimEnd() + "`r`n") | Set-Content $sp -Encoding UTF8
-      Write-Host "  Starship palette removed" -ForegroundColor Green
+      # put back the exact bytes we backed up, so restore is byte-identical
+      if (Test-Path "$sp.bak-omarchy") { Copy-Item "$sp.bak-omarchy" $sp -Force; Write-Host "  Starship palette removed (original restored)" -ForegroundColor Green }
+      else { ($st.TrimEnd() + "`r`n") | Set-Content $sp -Encoding UTF8; Write-Host "  Starship palette removed" -ForegroundColor Green }
     } else {
       $pal = @("# >>> Omarchy $($T.displayName) palette <<<", '[palettes.omarchy]',
         "cyan = `"$($T.brightCyan)`"", "blue = `"$($T.accent)`"", "magenta = `"$($T.brightMagenta)`"",

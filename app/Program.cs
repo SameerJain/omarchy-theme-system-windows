@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Net.Http;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Microsoft.Win32;
@@ -47,6 +48,7 @@ static class App
 
         if (startup) MaybeApplyDaily();
         if (startup && !DailyOn() && Prefs(AppPrefs)?["randomizeOnStartup"]?.GetValue<bool>() == true) ApplyRandom();
+        CheckForUpdate();
         if (!startup) OpenPicker();
         // a running tray app rolls the daily theme over at midnight without a restart
         var dailyTicker = new System.Windows.Forms.Timer { Interval = 60_000 };
@@ -54,6 +56,27 @@ static class App
         dailyTicker.Start();
         Application.Run();
         tray.Visible = false;
+    }
+
+    // quiet GitHub check: a balloon tip when a newer release exists, failures stay silent
+    static void CheckForUpdate()
+    {
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(5) };
+                http.DefaultRequestHeaders.UserAgent.ParseAdd("OmarchyThemeSystem");
+                using var res = await http.GetAsync("https://api.github.com/repos/SameerJain/omarchy-theme-system-windows/releases/latest");
+                if (!res.IsSuccessStatusCode) return;
+                var json = await res.Content.ReadAsStringAsync();
+                var latest = JsonNode.Parse(json)?["tag_name"]?.GetValue<string>()?.TrimStart('v');
+                if (string.IsNullOrEmpty(latest)) return;
+                var current = File.Exists(Path.Combine(Root, "VERSION")) ? File.ReadAllText(Path.Combine(Root, "VERSION")).Trim().TrimStart('v') : "";
+                if (current != latest) ui?.Post(_ => tray?.ShowBalloonTip(4000, "Omarchy", $"Version {latest} is available. Open the picker and press Update.", ToolTipIcon.Info), null);
+            }
+            catch { }
+        });
     }
 
     static void BuildMenu()

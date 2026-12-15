@@ -80,6 +80,16 @@ function Render-Template($name, $theme = $T, $muted = $null) {
 }
 # the first apply on a machine records what -Restore puts back, before anything is changed
 function Get-Reg($k, $n, $d) { try { $v = (Get-ItemProperty $k -Name $n -ErrorAction Stop).$n; if ($null -ne $v) { return $v } } catch {}; return $d }
+function Get-RegValueMap($k) {
+  # every value under a key, so restore can put back values the applier never touches
+  # (early applies wiped other DWM/Personalize values like EnableTransparency)
+  $m = [ordered]@{}
+  try {
+    $props = (Get-ItemProperty $k -ErrorAction Stop).PSObject.Properties | Where-Object { $_.MemberType -eq 'NoteProperty' }
+    foreach ($p in $props) { $m[$p.Name] = $p.Value }
+  } catch {}
+  return $m
+}
 function Save-Baseline {
   $dwm = "HKCU:\SOFTWARE\Microsoft\Windows\DWM"; $per = "HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\Themes\Personalize"
   $clsid = "HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\CLSID"
@@ -90,6 +100,16 @@ function Save-Baseline {
   try { $flTheme = (Get-Content "$env:APPDATA\FlowLauncher\Settings\Settings.json" -Raw -ErrorAction Stop | ConvertFrom-Json).Theme } catch {}
   $ptTheme = 'system'
   try { $v = (Get-Content "$env:LOCALAPPDATA\Microsoft\PowerToys\settings.json" -Raw -ErrorAction Stop | ConvertFrom-Json).theme; if ($v) { $ptTheme = $v } } catch {}
+  $jbSchemes = [ordered]@{}
+  try {
+    foreach ($d in Get-ChildItem "$env:APPDATA\JetBrains" -Directory -ErrorAction Stop) {
+      $cs = Join-Path $d.FullName "options\colors.scheme.xml"
+      if (Test-Path $cs) {
+        $hit = [regex]::Match([IO.File]::ReadAllText($cs), 'global_color_scheme name="([^"]+)"')
+        if ($hit.Success) { $jbSchemes[$d.Name] = $hit.Groups[1].Value }
+      }
+    }
+  } catch {}
   $tables = [ordered]@{}
   for ($i = 0; $i -lt 16; $i++) { $n = "ColorTable{0:D2}" -f $i; $v = Get-Reg "HKCU:\Console" $n $null; if ($null -ne $v) { $tables[$n] = $v } }
   $base = [ordered]@{
@@ -104,8 +124,12 @@ function Save-Baseline {
       wallpaperStyle = Get-Reg "HKCU:\Control Panel\Desktop" 'WallpaperStyle' '10'
       flowLauncherTheme = $flTheme
       powertoysTheme = $ptTheme
+      jetbrainsSchemes = $jbSchemes
     }
     colorizationColor = "0x{0:X8}" -f (Get-Reg $dwm 'ColorizationColor' (0xC40078D4))
+    dwmValues = (Get-RegValueMap $dwm)
+    personalizeValues = (Get-RegValueMap $per)
+    accentValues = (Get-RegValueMap "HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\Accent")
     wallpaper = Get-Reg "HKCU:\Control Panel\Desktop" 'Wallpaper' ''
     console = [ordered]@{ colorTables = $tables; ScreenColors = Get-Reg "HKCU:\Console" 'ScreenColors' 7; PopupColors = Get-Reg "HKCU:\Console" 'PopupColors' 245 }
     icons = [ordered]@{
@@ -135,6 +159,29 @@ if (-not (Test-Path $LogDir)) { New-Item $LogDir -ItemType Directory -Force | Ou
 $LogName = if ($Restore) { "restore" } else { "apply-$Theme" }
 try { Start-Transcript -Path (Join-Path $LogDir ("$LogName-" + (Get-Date -Format 'yyyyMMdd-HHmmss') + ".log")) -Append | Out-Null } catch {}
 
+# Some themes are on the VS Code marketplace but not Cursor's Open VSX registry, so
+# `cursor --install-extension` reports "not found". Same engine: copy the installed
+# VS Code extension folder into Cursor's extensions folder instead.
+function Copy-ExtFromVsCode($ext) {
+  try {
+    $src = Get-ChildItem (Join-Path $env:USERPROFILE '.vscode\extensions') -Directory -Filter "$ext-*" -ErrorAction SilentlyContinue | Select-Object -First 1
+    if (-not $src) { return $false }
+    $dstDir = Join-Path $env:USERPROFILE '.cursor\extensions'
+    New-Item $dstDir -ItemType Directory -Force | Out-Null
+    Copy-Item $src.FullName (Join-Path $dstDir $src.Name) -Recurse -Force
+    return $true
+  } catch { return $false }
+}
+function Install-EditorExt($cli, $ext) {
+  $cmd = (Get-Command $cli -ErrorAction SilentlyContinue).Source
+  if (-not $cmd) { return $false }
+  try {
+    $out = @(& $cmd --install-extension $ext 2>&1)
+    if (Test-EditorExt $cli $ext -or ([bool](& $cmd --list-extensions 2>$null | Where-Object { $_ -eq $ext }))) { return $true }
+    if ($cli -eq 'cursor' -and (Copy-ExtFromVsCode $ext)) { return $true }
+  } catch {}
+  return $false
+}
 # reading the extensions folder is instant; `code --list-extensions` starts a whole editor process
 function Test-EditorExt($cli, $ext) {
   $dir = Join-Path $env:USERPROFILE "$(if ($cli -eq 'cursor') { '.cursor' } else { '.vscode' })\extensions"
@@ -156,7 +203,7 @@ function Theme-ExtReady($cli) {
 # (a second or two each in Windows PowerShell 5.1), so build it once into a DLL and load that after.
 function Use-Native {
   if ('OmarchyNative' -as [type]) { return }
-  $dll = Join-Path $env:LOCALAPPDATA "OmarchyThemeSystem\OmarchyNative-$($PSVersionTable.PSVersion.Major)-1.dll"
+  $dll = Join-Path $env:LOCALAPPDATA "OmarchyThemeSystem\OmarchyNative-$($PSVersionTable.PSVersion.Major)-2.dll"
   if (Test-Path $dll) { Add-Type -Path $dll; return }
   New-Item (Split-Path $dll) -ItemType Directory -Force | Out-Null
   Add-Type -OutputAssembly $dll -TypeDefinition @"
@@ -167,6 +214,56 @@ public static class OmarchyNative {
   public static extern int SystemParametersInfo(int uAction, int uParam, string lpvParam, int fuWinIni);
   [DllImport("user32.dll", SetLastError=true, CharSet=CharSet.Auto)]
   public static extern IntPtr SendMessageTimeout(IntPtr hWnd, uint Msg, UIntPtr wParam, string lParam, uint fuFlags, uint uTimeout, out UIntPtr lpdwResult);
+  [DllImport("user32.dll")]
+  public static extern int GetSystemMetrics(int nIndex);
+
+  // Per-display wallpaper: the classic SystemParametersInfo call uses one image
+  // on every display, so themes with several backgrounds can't spread them out.
+  // IDesktopWallpaper (shell COM) can, and sets Fit independently per display.
+  // Interface order is the documented vtable order; Position: 0 center, 1 tile,
+  // 2 stretch, 3 fit, 4 fill, 5 span.
+  [ComImport, Guid("B47B6FC7-2C03-4F8D-8E3D-788E1C10917A"), InterfaceIsIUnknown]
+  private interface IDesktopWallpaper {
+    [PreserveSig] int SetWallpaper([MarshalAs(UnmanagedType.LPWStr)] string monitorId, [MarshalAs(UnmanagedType.LPWStr)] string file);
+    [PreserveSig] int GetWallpaper([MarshalAs(UnmanagedType.LPWStr)] string monitorId, [MarshalAs(UnmanagedType.LPWStr)] out string path);
+    [PreserveSig] int GetMonitorDevicePathAt(uint monitorIndex, out IntPtr path);
+    [PreserveSig] int GetMonitorDevicePathCount(out uint count);
+    void GetMonitorRECT(uint monitorIndex, out RECT rect);
+    [PreserveSig] int GetPosition(out int position);
+    [PreserveSig] int SetPosition(int position);
+    [PreserveSig] int SetBackgroundColor(uint color);
+    [PreserveSig] int GetBackgroundColor(out uint color);
+    [PreserveSig] int SetSlideshow(IntPtr slideshow);
+    [PreserveSig] int GetSlideshow(out IntPtr slideshow);
+    [PreserveSig] int SetSlideshowOptions(int options);
+    [PreserveSig] int GetSlideshowOptions(out int options);
+    [PreserveSig] int GetStatus(out uint status);
+    [PreserveSig] int AdvanceSlideshow([MarshalAs(UnmanagedType.LPWStr)] string monitorId, int direction);
+    [PreserveSig] int Enable(bool enabled);
+  }
+  [StructLayout(LayoutKind.Sequential)]
+  private struct RECT { public int Left, Top, Right, Bottom; }
+
+  [ComImport, Guid("F728A3A2-68F3-4A7A-B194-A09CBD5FBCCB")]
+  private class DesktopWallpaperClass { }
+
+  public static bool SetWallpaperPerMonitor(string[] images, bool fit) {
+    try {
+      var wp = (IDesktopWallpaper)Activator.CreateInstance(typeof(DesktopWallpaperClass));
+      uint count = 0;
+      if (wp.GetMonitorDevicePathCount(out count) != 0 || count == 0) return false;
+      for (uint i = 0; i < count; i++) {
+        if (wp.GetMonitorDevicePathAt(i, out IntPtr path) != 0) continue;
+        try {
+          string id = Marshal.PtrToStringUni(path);
+          wp.SetWallpaper(id, images[i % images.Length]);
+          wp.SetPosition(fit ? 3 : 4);
+        } finally { Marshal.FreeCoTaskMem(path); }
+      }
+      return true;
+    } catch { return false; }
+  }
+  public static int MonitorCount() { return GetSystemMetrics(80); } // SM_CMONITORS
 }
 "@
   Add-Type -Path $dll
@@ -207,6 +304,7 @@ function HexToRgb($hex) {
 }
 
 function Get-BaselineProp($obj, $name) {
+  if ($null -eq $obj) { return $null }
   $p = $obj.PSObject.Properties[$name]
   if ($p) { return $p.Value } else { return $null }
 }
@@ -226,8 +324,8 @@ if ($Preinstall) {
     if ($missing.Count -eq 0) { Write-Host "  $($editor.Label): all theme extensions already installed" -ForegroundColor DarkGray; continue }
     foreach ($ext in $missing) {
       try {
-        $out = @(& $cmd.Source --install-extension $ext 2>&1)
-        Write-Host "  $($editor.Label) ext: $($out[-1])" -ForegroundColor DarkGray
+        if (Install-EditorExt $editor.Cli $ext) { Write-Host "  $($editor.Label) ext: $ext ready" -ForegroundColor DarkGray }
+        else { Write-Host "  $($editor.Label) ext $ext skipped (not available)" -ForegroundColor Yellow }
       } catch { Write-Host "  $($editor.Label) ext $ext skipped: $_" -ForegroundColor Yellow }
     }
   }
@@ -303,13 +401,19 @@ $omarchyStep = 0
 # restarting apps counts as the last step, so the bar ends when everything has the new theme
 $omarchyTotal = $omarchySteps.Count + [int][bool]$RestartApps
 foreach ($omarchyApp in $omarchySteps) {
+  # registry-writing + process-spawning integrations no-op in the sandbox: the test
+  # snapshot only sees files, and these would touch the real registry/profile.
+  if ($env:OMARCHY_TEST -and $omarchyApp.key -in @('windows','console','icons','office','flow','rainmeter','spotify','omarchywm')) {
+    Write-Host "  $($omarchyApp.label): skipped in sandbox test (real registry/process)" -ForegroundColor DarkGray
+    continue
+  }
   # the picker reads these lines from the log for its progress bar
   Write-Host "[step $((++$omarchyStep))/$omarchyTotal] $($omarchyApp.label)" -ForegroundColor DarkCyan
   . (Join-Path $Root "integrations\$($omarchyApp.file)")
 }
 
 # ---------- 11. Restart apps (only with -RestartApps) ----------
-if ($RestartApps) {
+if ($RestartApps -and -not $env:OMARCHY_TEST) {
   Write-Host "[step $omarchyTotal/$omarchyTotal] Restarting apps" -ForegroundColor DarkCyan
   function Restart-App($procName) {
     try {

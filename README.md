@@ -41,7 +41,9 @@ everything below. Palettes are Omarchy's own (`omacom/omarchy` quattro branch).
   (a new random theme each calendar day; the tray app starts with Windows and
   rolls over at midnight) and **Pre-install all themes** (all VS Code/Cursor
   extensions, OpenCode themes, Obsidian snippets, btop themes and Windows
-  Terminal schemes, without switching your current look). It adds itself to the
+  Terminal schemes, without switching your current look). On launch it also
+  checks GitHub quietly and shows a balloon tip if a newer release exists.
+  It adds itself to the
   Start menu and to Apps & features (Uninstall there removes what it added).
 - Or use the Desktop shortcut **Omarchy Theme System for Windows**
   (`Ctrl+Alt+O`), or run `Launch-Picker.vbs` from a source checkout. Only one
@@ -85,7 +87,9 @@ powershell -ExecutionPolicy Bypass -File "$HOME\omarchy-theme-system-windows\scr
 - **Windows** — dark/light mode, accent color, desktop wallpaper (Omarchy's own
   art from `themes\<theme>\backgrounds\`, first file by name). Wallpaper is set
   to **Fit** (`WallpaperStyle 6`) so the image is never zoomed/cropped to fill
-  the screen. The set and order match upstream [omarchy-themes-backgrounds](https://github.com/omacom/omarchy-themes-backgrounds); where we had the same picture at a higher resolution we kept ours. Some are `.webp`, which Windows 11 shows natively. `-Wallpaper <path|keep>` overrides.
+  the screen. With several monitors and several backgrounds in the theme, the
+  backgrounds are spread one per display via `IDesktopWallpaper` (each display
+  still fits, nothing is cropped). The set and order match upstream [omarchy-themes-backgrounds](https://github.com/omacom/omarchy-themes-backgrounds); where we had the same picture at a higher resolution we kept ours. Some are `.webp`, which Windows 11 shows natively. `-Wallpaper <path|keep>` overrides.
 - **Flow Launcher** — `Win11Dark`/`Win11Light` to match (stopped first so it
   can't revert the write, then restarted).
 - **PowerToys** — theme locked to dark/light/system to match (was `system`).
@@ -140,7 +144,9 @@ powershell -ExecutionPolicy Bypass -File "$HOME\omarchy-theme-system-windows\scr
 - **fzf + eza** — `FZF_DEFAULT_OPTS` / `EZA_COLORS` generated from the palette.
 - **mintty (Git Bash)** — `~/.minttyrc` palette generated (only if you had none).
 - **Neovim** — for a LazyVim config, drops Omarchy's own `neovim.lua` plugin
-  spec into `lua\plugins\omarchy-theme.lua` (18 themes; others keep yours).
+  spec into `lua\plugins\omarchy-theme.lua` (themes that have their own spec);
+  for a plain vanilla config (no `lua\plugins`), writes a `colors\omarchy.vim`
+  colorscheme generated from the palette, set with `:colorscheme omarchy`.
 - **OpenCode TUI** — a custom Omarchy V2 theme per palette is generated
   (`~/.config/opencode/themes/omarchy-<theme>.json`, hue steps derived from
   the palette) and selected in `cli.json` (`theme.name` + light/dark mode).
@@ -149,8 +155,9 @@ powershell -ExecutionPolicy Bypass -File "$HOME\omarchy-theme-system-windows\scr
   (`~/.claude/themes/omarchy.json`, `theme: custom:omarchy`); running sessions
   hot-reload it when the file changes.
 - **JetBrains IDEs** (CLion/GoLand/IntelliJ/PyCharm/RustRover/WebStorm) —
-  editor scheme flips light/dark only (`Default`/`Darcula`); full chrome needs a
-  theme plugin from the marketplace.
+  editor scheme flips light/dark only (`Default`/`Darcula`); full palette match
+  needs a theme plugin from the JetBrains marketplace installed by hand.
+  The baseline records each IDE's scheme, so restore puts your own back.
 - **Rainmeter** — `Omarchy` skin (clock + date + accent bar); `Omarchy.ini` is
   rewritten with the theme colors on each apply.
 - **Lively Wallpaper** — installed (`winget`, free/open-source) for animated

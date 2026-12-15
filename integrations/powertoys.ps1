@@ -11,7 +11,10 @@ try {
       $pt = $ptRaw | ConvertFrom-Json
       $want = "dark"
       if ($T.windows.personalizeAppsLight -eq 1) { $want = "light" }
-      if ($Restore) { $want = $O.powertoysTheme }
+      if ($Restore) {
+        if (Test-Path "$ptPath.bak-omarchy") { Copy-Item "$ptPath.bak-omarchy" $ptPath -Force; Write-Host "  PowerToys theme -> original (restored)" -ForegroundColor Green; return }
+        $want = $O.powertoysTheme
+      }
       $cur = $null; try { $cur = $pt.theme } catch {}
       if ($cur -ne $want) {
         Backup-File $ptPath

@@ -17,6 +17,17 @@ try {
     } catch {}
   }
   if ($Restore) {
+    # put back every value that was captured before the first apply, including ones
+    # we never write ourselves (e.g. EnableTransparency); byte arrays need -Type Binary
+    foreach ($pair in @(@($B.dwmValues, 'HKCU:\SOFTWARE\Microsoft\Windows\DWM'), @($B.personalizeValues, 'HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\Themes\Personalize'), @($B.accentValues, 'HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\Accent'))) {
+      if (-not $pair[0]) { continue }
+      foreach ($p in $pair[0].PSObject.Properties) {
+        try {
+          if ($p.Value -is [Array] -and $p.Name -eq 'AccentPalette') { Set-ItemProperty $pair[1] -Name $p.Name -Value ([byte[]]$p.Value) -Type Binary }
+          else { Set-ItemProperty $pair[1] -Name $p.Name -Value $p.Value }
+        } catch {}
+      }
+    }
     Set-ItemProperty $dwm -Name "AccentColor" -Value ([Convert]::ToUInt32($O.defaultAccentDword.Substring(2), 16)) -Type DWord
     Set-ItemProperty $dwm -Name "ColorizationColor" -Value ([Convert]::ToUInt32($B.colorizationColor.Substring(2), 16)) -Type DWord
     Set-ItemProperty $dwm -Name "ColorPrevalence" -Value 0 -Type DWord  # not captured; 0 is the Windows default
@@ -70,16 +81,28 @@ try {
   # -Wallpaper <path> forces one image; -Wallpaper keep skips the wallpaper step entirely.
   if ($Wallpaper -eq "keep") { Write-Host "  Wallpaper kept as-is (-Wallpaper keep)" -ForegroundColor DarkGray }
   else {
-  if ($Wallpaper -ne "" -and (Test-Path $Wallpaper)) { $wall = $Wallpaper }
-  else { $wall = Get-ChildItem (Join-Path $ThemeDir 'backgrounds') -File -ErrorAction SilentlyContinue | Sort-Object Name | Select-Object -First 1 -ExpandProperty FullName }
+  if ($Wallpaper -ne "" -and (Test-Path $Wallpaper)) { $wall = $Wallpaper; $allWalls = @($Wallpaper) }
+  else { $allWalls = @(Get-ChildItem (Join-Path $ThemeDir 'backgrounds') -File -ErrorAction SilentlyContinue | Sort-Object Name | ForEach-Object { $_.FullName }); $wall = $allWalls | Select-Object -First 1 }
   # 6 = Fit: show the whole image without cropping/zooming it to fill the screen
   $style = "6"
-  if ($Restore) { $wall = $B.wallpaper; $style = $O.wallpaperStyle }
+  if ($Restore) { $wall = $B.wallpaper; $style = $O.wallpaperStyle; $allWalls = @() }
   if ($wall -and (Test-Path $wall)) {
     $desk = "HKCU:\Control Panel\Desktop"
     $curWall = Get-Reg $desk 'Wallpaper' ''
     $curStyle = [string](Get-Reg $desk 'WallpaperStyle' '')
     $curTile = [string](Get-Reg $desk 'TileWallpaper' '')
+    # multi-monitor: spread the theme's backgrounds across displays when there are several
+    if ((-not $Restore) -and $allWalls.Count -gt 1 -and $Wallpaper -eq '') {
+      Use-Native
+      $mons = [OmarchyNative]::MonitorCount()
+      if ($mons -gt 1 -and [OmarchyNative]::SetWallpaperPerMonitor([string[]]$allWalls, $true)) {
+        Set-ItemProperty -Path $desk -Name "Wallpaper" -Value $wall
+        Set-ItemProperty -Path $desk -Name "WallpaperStyle" -Value $style
+        Set-ItemProperty -Path $desk -Name "TileWallpaper" -Value "0"
+        Write-Host "  Wallpaper -> $($allWalls.Count) backgrounds spread over $mons displays (fit)" -ForegroundColor Green
+        return
+      }
+    }
     if (-not $Restore -and ($curWall -eq $wall) -and ($curStyle -eq $style) -and ($curTile -eq '0')) {
       Write-Host "  Wallpaper -> already $wall" -ForegroundColor DarkGray
     } else {

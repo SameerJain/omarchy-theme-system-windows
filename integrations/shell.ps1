@@ -1,5 +1,6 @@
 # Sourced by scripts\Set-OmarchyTheme.ps1, which provides $T, $Restore, $O, $B and the helpers.
 # ---------- PowerShell profiles (PSReadLine Tokyo Night block, idempotent) ----------
+if ($env:OMARCHY_TEST) { Write-Host "  PowerShell profiles: skipped in sandbox test (real Documents)" -ForegroundColor DarkGray; return }
 try {
   $block = @"
 # >>> Omarchy $($T.displayName) >>>

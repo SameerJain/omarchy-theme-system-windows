@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.2.0
+
+- Wider safety net in tests: the sandboxed apply/restore suite now covers 16 apps (added Thunderbird, PowerToys, Starship, JetBrains), and registry-writing plus process-spawning integrations (Windows, Console, icons, Office, Flow, Rainmeter, Spotify, tiling WM) no-op in the sandbox instead of touching your real registry or apps. Applying with `-RestartApps` is also a no-op in tests now.
+- Restore puts back every captured value: the first-apply baseline now records the full `DWM` and `Personalize` value sets (including `EnableTransparency` and other keys we never write), and restore replays them instead of assuming defaults.
+- Cursor extensions now install even for themes that only exist on the VS Code marketplace (e.g. dotrb, flexoki-dark, void): when `cursor --install-extension` reports them "not found" on Open VSX, the installed VS Code copy is reused since the engines match.
+- Neovim on a plain vanilla config (no LazyVim `lua\plugins`) now gets a generated `colors\omarchy.vim` colorscheme from the palette — set `:colorscheme omarchy` once.
+- Multi-monitor wallpapers: when a theme has several backgrounds, they're spread one per display (still fit, never zoomed); single-monitor and explicit `-Wallpaper` keep the old behavior.
+- Tray app checks GitHub on launch and shows a balloon tip when a newer release is available.
+- Releases now carry a GitHub provenance attestation alongside the SHA-256 checksum, and `scripts\Build-Msix.ps1` packages an MSIX (signing needs a code-signing certificate, tracked in #8).
+- Fixed: sandbox restore no longer errors on JetBrains, PowerToys, or Starship, and the baseline now records each JetBrains IDE's own scheme.
+
 ## 1.1.0
 
 - Wallpapers are no longer zoomed: the desktop is set to Fit (`WallpaperStyle 6`), so the whole image shows instead of being cropped to fill the screen.
