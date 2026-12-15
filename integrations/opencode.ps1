@@ -20,7 +20,7 @@ try {
     [void](Write-OpenCodeTheme $Root $T $themesDir)
     if (Test-Path $cli) { Backup-File $cli; $cj = Get-Content $cli -Raw | ConvertFrom-Json }
     else { $cj = New-Object PSObject; New-Item (Split-Path $cli -Parent) -ItemType Directory -Force | Out-Null }
-    $cj | Add-Member -NotePropertyName theme -NotePropertyValue @{ name = $name; mode = $mode } -Force
+    $cj | Add-Member -NotePropertyName theme -NotePropertyValue ([pscustomobject][ordered]@{ name = $name; mode = $mode }) -Force
     $json = $cj | ConvertTo-Json -Depth 20
     $prev = if (Test-Path $cli) { [IO.File]::ReadAllText($cli) } else { '' }
     if ($prev.TrimEnd() -ne $json.TrimEnd()) { [IO.File]::WriteAllText($cli, $json, (New-Object Text.UTF8Encoding $false)) }
