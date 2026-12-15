@@ -82,11 +82,24 @@ function Render-Template($name, $theme = $T, $muted = $null) {
 function Get-Reg($k, $n, $d) { try { $v = (Get-ItemProperty $k -Name $n -ErrorAction Stop).$n; if ($null -ne $v) { return $v } } catch {}; return $d }
 function Get-RegValueMap($k) {
   # every value under a key, so restore can put back values the applier never touches
-  # (early applies wiped other DWM/Personalize values like EnableTransparency)
+  # (early applies wiped other DWM/Personalize values like EnableTransparency).
+  # Only scalars and number arrays are captured: registry values are one of those,
+  # and anything nested makes ConvertTo-Json warn (which the tests treat as failure).
   $m = [ordered]@{}
   try {
     $props = (Get-ItemProperty $k -ErrorAction Stop).PSObject.Properties | Where-Object { $_.MemberType -eq 'NoteProperty' }
-    foreach ($p in $props) { $m[$p.Name] = $p.Value }
+    foreach ($p in $props) {
+      $v = $p.Value
+      switch ($v.GetType().Name) {
+        'String' { $m[$p.Name] = $v }
+        'Int32' { $m[$p.Name] = $v }
+        'Int64' { $m[$p.Name] = $v }
+        'UInt32' { $m[$p.Name] = $v }
+        'Boolean' { $m[$p.Name] = $v }
+        'Byte[]' { $m[$p.Name] = [byte[]]$v }
+        default { $m[$p.Name] = [string]$v }
+      }
+    }
   } catch {}
   return $m
 }
@@ -140,7 +153,7 @@ function Save-Baseline {
     shellIconsPresent = Test-Path "HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\Shell Icons"
   }
   New-Item (Split-Path $baselinePath) -ItemType Directory -Force | Out-Null
-  $base | ConvertTo-Json -Depth 5 | Set-Content $baselinePath -Encoding UTF8
+  $base | ConvertTo-Json -Depth 10 | Set-Content $baselinePath -Encoding UTF8
   Write-Host "  Restore baseline saved -> $baselinePath" -ForegroundColor DarkGray
 }
 if (-not $Restore -and -not (Test-Path $baselinePath)) { try { Save-Baseline } catch { Write-Warning "Could not save a restore baseline: $_" } }
