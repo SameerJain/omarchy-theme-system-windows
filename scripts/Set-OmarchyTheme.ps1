@@ -7,6 +7,7 @@ param(
   [switch]$RestartApps,
   [string]$Apps = "all",
   [switch]$Restore,
+  [switch]$Preinstall,
   [string]$Wallpaper = ""
 )
 
@@ -17,6 +18,7 @@ $Root = Split-Path -Parent $PSScriptRoot
 if (-not $Root -or $Root -eq "") { throw "Could not resolve the Omarchy project folder from the applier path." }
 . (Join-Path $PSScriptRoot 'Theme.ps1')
 . (Join-Path $PSScriptRoot 'Colors.ps1')
+. (Join-Path $PSScriptRoot 'OpenCodeThemes.ps1')
 # each theme is an Omarchy theme folder: themes\<name>\colors.toml, backgrounds\, optional per-app files
 $ThemeDir = Join-Path $Root "themes\$Theme"
 if (-not (Test-Path (Join-Path $ThemeDir 'colors.toml'))) {
@@ -41,21 +43,39 @@ function Set-JsoncTheme($path, $name) {
   $path = Convert-Path $path
   $raw = [IO.File]::ReadAllText($path)
   $rx = '"workbench\.colorTheme"\s*:\s*"[^"]*"'
-  if ($null -eq $name) { $raw = $raw -replace ('(?m)^[ \t]*' + $rx + '[ \t]*,?[ \t]*\r?\n'), '' }
-  elseif ($raw -match $rx) { $raw = ([regex]$rx).Replace($raw, { param($m) '"workbench.colorTheme": "' + $name + '"' }, 1) }
+  $next = $raw
+  if ($null -eq $name) { $next = $next -replace ('(?m)^[ \t]*' + $rx + '[ \t]*,?[ \t]*\r?\n'), '' }
+  elseif ($next -match $rx) { $next = ([regex]$rx).Replace($next, { param($m) '"workbench.colorTheme": "' + $name + '"' }, 1) }
   else {
-    $nl = if ($raw -match "`r`n") { "`r`n" } else { "`n" }
-    $raw = ([regex]'\{').Replace($raw, { param($m) "{$nl  `"workbench.colorTheme`": `"$name`"," }, 1)
+    $nl = if ($next -match "`r`n") { "`r`n" } else { "`n" }
+    $next = ([regex]'\{').Replace($next, { param($m) "{$nl  `"workbench.colorTheme`": `"$name`"," }, 1)
   }
-  [IO.File]::WriteAllText($path, $raw, (New-Object Text.UTF8Encoding $false))
+  if ($next -eq $raw) { return $false }
+  [IO.File]::WriteAllText($path, $next, (New-Object Text.UTF8Encoding $false))
+  return $true
 }
-# Fills an Omarchy upstream template ({{ background }}, {{ color0 }}..{{ color15 }}, ...) from the theme palette.
-function Render-Template($name) {
+# Fills an Omarchy upstream template ({{ background }}, {{ color0 }}..{{ color15 }}, {{ mix a b 35% }}, ...).
+function Render-Template($name, $theme = $T, $muted = $null) {
+  if (-not $muted) { $muted = Get-Muted $theme }
   $tpl = [IO.File]::ReadAllText((Join-Path $Root "templates\$name"))
-  $map = @{ background = $T.background; foreground = $T.foreground; accent = $T.accent; cursor = $T.cursor
-    selection_background = $T.selectionBackground; selection_foreground = $T.selectionForeground }
+  $map = @{ background = $theme.background; foreground = $theme.foreground; foregroundBright = $theme.foregroundBright
+    accent = $theme.accent; cursor = $theme.cursor; muted = $muted
+    selection_background = $theme.selectionBackground; selection_foreground = $theme.selectionForeground
+    theme_type = $(if ($theme.windows.personalizeAppsLight -eq 1) { 'light' } else { 'dark' }) }
   $ansi = 'black','red','green','yellow','blue','magenta','cyan','white'
-  for ($i = 0; $i -lt 8; $i++) { $map["color$i"] = $T.($ansi[$i]); $map["color$($i + 8)"] = $T.('bright' + $ansi[$i].Substring(0,1).ToUpper() + $ansi[$i].Substring(1)) }
+  for ($i = 0; $i -lt 8; $i++) {
+    $nameAnsi = $ansi[$i]; $brightName = 'bright' + $nameAnsi.Substring(0,1).ToUpper() + $nameAnsi.Substring(1)
+    $map[$nameAnsi] = $theme.$nameAnsi; $map[$brightName] = $theme.$brightName
+    $map["color$i"] = $theme.$nameAnsi; $map["color$($i + 8)"] = $theme.$brightName
+    $map[$brightName.ToLower()] = $theme.$brightName
+    $map[($nameAnsi + '_foreground')] = $theme.$nameAnsi
+  }
+  $tpl = [regex]::Replace($tpl, '\{\{\s*mix\s+(\w+)\s+(\w+)\s+([0-9.]+)%?\s*\}\}', {
+    param($m)
+    $a = $map[$m.Groups[1].Value]; if (-not $a) { $a = $m.Groups[1].Value }
+    $b = $map[$m.Groups[2].Value]; if (-not $b) { $b = $m.Groups[2].Value }
+    Mix-Hex $a $b ([double]$m.Groups[3].Value)
+  })
   return [regex]::Replace($tpl, '\{\{\s*(\w+)\s*\}\}', { param($m) $v = $map[$m.Groups[1].Value]; if ($v) { $v } else { $m.Value } })
 }
 # the first apply on a machine records what -Restore puts back, before anything is changed
@@ -191,6 +211,91 @@ function Get-BaselineProp($obj, $name) {
   if ($p) { return $p.Value } else { return $null }
 }
 
+if ($Preinstall) {
+  $utf8Pre = New-Object Text.UTF8Encoding $false
+  $allThemes = @(Get-OmarchyThemes $Root)
+  Write-Host "Pre-installing Omarchy assets for $($allThemes.Count) themes ..." -ForegroundColor Cyan
+
+  # VS Code / Cursor theme extensions for every bundled theme
+  foreach ($editor in @(@{ Cli='code'; Label='VS Code' }, @{ Cli='cursor'; Label='Cursor' })) {
+    if ($Restore -or $env:OMARCHY_TEST) { continue }
+    $cmd = Get-Command $editor.Cli -ErrorAction SilentlyContinue
+    if (-not $cmd) { continue }
+    $exts = @($allThemes | ForEach-Object { $_.vscode.extension } | Where-Object { $_ } | Select-Object -Unique)
+    $missing = @($exts | Where-Object { -not (Test-EditorExt $editor.Cli $_) })
+    if ($missing.Count -eq 0) { Write-Host "  $($editor.Label): all theme extensions already installed" -ForegroundColor DarkGray; continue }
+    foreach ($ext in $missing) {
+      try {
+        $out = @(& $cmd.Source --install-extension $ext 2>&1)
+        Write-Host "  $($editor.Label) ext: $($out[-1])" -ForegroundColor DarkGray
+      } catch { Write-Host "  $($editor.Label) ext $ext skipped: $_" -ForegroundColor Yellow }
+    }
+  }
+
+  # OpenCode: every theme as a custom V2 theme file
+  if (Get-Command opencode -ErrorAction SilentlyContinue) {
+    $ocThemes = Join-Path $env:USERPROFILE '.config\opencode\themes'
+    New-Item $ocThemes -ItemType Directory -Force | Out-Null
+    foreach ($th in $allThemes) { [void](Write-OpenCodeTheme $Root $th $ocThemes) }
+    Write-Host "  OpenCode: $($allThemes.Count) custom themes ready" -ForegroundColor Green
+  }
+
+  # Obsidian: snippet for every theme in every vault (not enabled until applied)
+  try {
+    $vaults = @()
+    $oj = Get-Content "$env:APPDATA\obsidian\obsidian.json" -Raw -ErrorAction Stop | ConvertFrom-Json
+    foreach ($v in $oj.vaults.PSObject.Properties) { $vaults += $v.Value.path }
+    foreach ($vault in ($vaults | Select-Object -Unique)) {
+      $obDir = Join-Path $vault '.obsidian'
+      if (-not (Test-Path $obDir)) { continue }
+      $snipDir = Join-Path $obDir 'snippets'; New-Item $snipDir -ItemType Directory -Force | Out-Null
+      foreach ($th in $allThemes) {
+        $css = Render-Template 'obsidian.css.tpl' $th (Get-Muted $th)
+        $p = Join-Path (Convert-Path $snipDir) "omarchy-$($th.name).css"
+        if (-not (Test-Path $p) -or ([IO.File]::ReadAllText($p) -ne $css)) { [IO.File]::WriteAllText($p, $css, $utf8Pre) }
+      }
+      Write-Host "  Obsidian: $($allThemes.Count) snippets ready ($vault)" -ForegroundColor Green
+    }
+  } catch { Write-Host "  Obsidian not found, skipped" -ForegroundColor DarkGray }
+
+  # btop: every theme file next to the installed btop
+  try {
+    $btExe = (Get-Command btop -ErrorAction SilentlyContinue).Source
+    if ($btExe) {
+      $tgt = (Get-Item $btExe).Target; if ($tgt) { $btExe = @($tgt)[0] }
+      $btConf = Join-Path (Split-Path $btExe -Parent) 'btop.conf'
+      if (Test-Path $btConf) {
+        $btThemes = Join-Path (Split-Path $btConf -Parent) 'themes'; New-Item $btThemes -ItemType Directory -Force | Out-Null
+        foreach ($th in $allThemes) {
+          $staged = Join-Path (Join-Path $Root "themes\$($th.name)") 'btop.theme'
+          $btText = if (Test-Path $staged) { [IO.File]::ReadAllText($staged) } else { Render-Template 'btop.theme.tpl' $th (Get-Muted $th) }
+          $p = Join-Path (Convert-Path $btThemes) "omarchy-$($th.name).theme"
+          if (-not (Test-Path $p) -or ([IO.File]::ReadAllText($p) -ne $btText)) { [IO.File]::WriteAllText($p, $btText, $utf8Pre) }
+        }
+        Write-Host "  btop: $($allThemes.Count) themes ready" -ForegroundColor Green
+      }
+    }
+  } catch { Write-Host "  btop not found, skipped" -ForegroundColor DarkGray }
+
+  # Windows Terminal: all schemes in settings (current selected scheme left alone)
+  try {
+    $wtPath = @(Get-WindowsTerminalSettingsPaths | Where-Object { Test-Path $_ }) | Select-Object -First 1
+    if ($wtPath) {
+      $wt = Get-Content $wtPath -Raw | ConvertFrom-Json
+      $keep = @($wt.schemes | Where-Object { $_.name -notlike 'Omarchy *' })
+      $allSchemes = @($keep) + @($allThemes | ForEach-Object { Get-WindowsTerminalScheme $_ })
+      $wt | Add-Member -NotePropertyName schemes -NotePropertyValue $allSchemes -Force
+      $json = $wt | ConvertTo-Json -Depth 20
+      if ([IO.File]::ReadAllText($wtPath) -ne $json) { Backup-File $wtPath; Set-Content $wtPath $json -Encoding UTF8 }
+      Write-Host "  Windows Terminal: $($allThemes.Count) schemes ready" -ForegroundColor Green
+    } else { Write-Host "  Windows Terminal settings not found, skipped" -ForegroundColor DarkGray }
+  } catch { Write-Warning "Windows Terminal preinstall failed: $_" }
+
+  Write-Host "Done: theme assets pre-installed." -ForegroundColor Cyan
+  try { Stop-Transcript | Out-Null } catch {}
+  exit 0
+}
+
 # ---------- Integrations: one file per app, run in integrations\apps.json order ----------
 $omarchyRan = @{}
 $omarchySteps = @((Get-Content (Join-Path $Root 'integrations\apps.json') -Raw | ConvertFrom-Json) | Where-Object { Use-App $_.key } | Where-Object { -not $omarchyRan[$_.file] -and ($omarchyRan[$_.file] = $true) })
@@ -213,11 +318,13 @@ if ($RestartApps) {
       $exe = $null
       try { $exe = ($procs | Select-Object -First 1).Path } catch {}
       foreach ($p in $procs) { try { $p.CloseMainWindow() | Out-Null } catch {} }
-      Start-Sleep -Seconds 3
+      $sw = [Diagnostics.Stopwatch]::StartNew()
+      while ($sw.ElapsedMilliseconds -lt 3000 -and (Get-Process -Name $procName -ErrorAction SilentlyContinue)) { Start-Sleep -Milliseconds 100 }
       $still = Get-Process -Name $procName -ErrorAction SilentlyContinue
       if ($still) {
         foreach ($p in $still) { try { Stop-Process -Id $p.Id -Force } catch {} }
-        Start-Sleep -Seconds 2
+        $sw.Restart()
+        while ($sw.ElapsedMilliseconds -lt 2000 -and (Get-Process -Name $procName -ErrorAction SilentlyContinue)) { Start-Sleep -Milliseconds 100 }
       }
       if ($exe -and (Test-Path $exe)) { Start-Process -FilePath $exe }
       else { Write-Host "  $procName closed (reopen it manually)" -ForegroundColor Yellow }

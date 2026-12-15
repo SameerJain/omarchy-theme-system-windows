@@ -1,37 +1,45 @@
 # Sourced by scripts\Set-OmarchyTheme.ps1, which provides $T, $Restore, $O, $B and the helpers.
-# ---------- Windows Terminal ----------
+# ---------- Windows Terminal (Store, Preview or unpackaged settings.json) ----------
 try {
-  $wtPath = "$env:LOCALAPPDATA\Packages\Microsoft.WindowsTerminal_8wekyb3d8bbwe\LocalState\settings.json"
-  if (Test-Path $wtPath) {
-    Backup-File $wtPath
-    $wt = Get-Content $wtPath -Raw | ConvertFrom-Json
-    $schemeName = $T.windowsTerminal.schemeName
-    $scheme = @{
-      name = $schemeName
-      background = $T.background
-      foreground = $T.foregroundBright
-      cursorColor = $T.cursor
-      selectionBackground = $T.selectionBackground
-      black = $T.black; red = $T.red; green = $T.green; yellow = $T.yellow
-      blue = $T.blue; purple = $T.magenta; cyan = $T.cyan; white = $T.white
-      brightBlack = $T.brightBlack; brightRed = $T.brightRed; brightGreen = $T.brightGreen; brightYellow = $T.brightYellow
-      brightBlue = $T.brightBlue; brightPurple = $T.brightMagenta; brightCyan = $T.brightCyan; brightWhite = $T.brightWhite
-    }
-    if (-not $wt.schemes) { $wt | Add-Member -NotePropertyName schemes -NotePropertyValue @() }
-    # remove old Omarchy schemes, keep others
-    $wt.schemes = @($wt.schemes | Where-Object { $_.name -notlike "Omarchy *" })
+  $wtPath = @(Get-WindowsTerminalSettingsPaths | Where-Object { Test-Path $_ }) | Select-Object -First 1
+  if ($wtPath) {
+    $prev = [IO.File]::ReadAllText($wtPath)
+    $wt = $prev | ConvertFrom-Json
+    $allThemes = @(Get-OmarchyThemes $Root)
     if ($Restore) {
-      # the original defaults had no colorScheme; later font changes stay
-      if ($wt.profiles.defaults.colorScheme -like "Omarchy *") { $wt.profiles.defaults.PSObject.Properties.Remove('colorScheme') }
-      $schemeName = "original"
+      $origWt = $null
+      if (Test-Path "$wtPath.bak-omarchy") { try { $origWt = Get-Content "$wtPath.bak-omarchy" -Raw | ConvertFrom-Json } catch {} }
+      $kept = @($wt.schemes | Where-Object { $_.name -notlike 'Omarchy *' })
+      $origHadSchemes = if ($origWt) { $null -ne $origWt.PSObject.Properties['schemes'] } else { $true }
+      if ($kept.Count -gt 0) { $wt | Add-Member -NotePropertyName schemes -NotePropertyValue $kept -Force }
+      elseif ($origHadSchemes) { $wt | Add-Member -NotePropertyName schemes -NotePropertyValue @() -Force }
+      elseif ($wt.PSObject.Properties['schemes']) { $wt.PSObject.Properties.Remove('schemes') }
+      $origColorFound = $false; $origColor = $null
+      if ($origWt -and $origWt.profiles.defaults -and $origWt.profiles.defaults.PSObject.Properties['colorScheme']) {
+        $origColorFound = $true; $origColor = $origWt.profiles.defaults.colorScheme
+      }
+      if ($wt.profiles.defaults) {
+        $curColor = if ($wt.profiles.defaults.PSObject.Properties['colorScheme']) { $wt.profiles.defaults.colorScheme } else { $null }
+        if ($origColorFound) { $wt.profiles.defaults | Add-Member -NotePropertyName colorScheme -NotePropertyValue $origColor -Force }
+        elseif ($curColor -like 'Omarchy *') { $wt.profiles.defaults.PSObject.Properties.Remove('colorScheme') }
+      }
+      $schemeName = 'original'
     } else {
-      $wt.schemes += $scheme
-      # set as default for all profiles
-      if (-not $wt.profiles.defaults) { $wt.profiles | Add-Member -NotePropertyName defaults -NotePropertyValue @{} }
-      if ($wt.profiles.defaults -is [string]) { $wt.profiles.defaults = @{} }
+      $schemeName = $T.windowsTerminal.schemeName
+      if (-not $wt.PSObject.Properties['schemes']) { $wt | Add-Member -NotePropertyName schemes -NotePropertyValue @() }
+      $kept = @($wt.schemes | Where-Object { $_.name -notlike 'Omarchy *' })
+      $wt.schemes = @($kept) + @($allThemes | ForEach-Object { Get-WindowsTerminalScheme $_ })
+      if (-not $wt.profiles.defaults) { $wt.profiles | Add-Member -NotePropertyName defaults -NotePropertyValue ([pscustomobject]@{}) }
+      if ($wt.profiles.defaults -is [string]) { $wt.profiles.defaults = [pscustomobject]@{} }
       $wt.profiles.defaults | Add-Member -NotePropertyName colorScheme -NotePropertyValue $schemeName -Force
     }
-    $wt | ConvertTo-Json -Depth 20 | Set-Content $wtPath -Encoding UTF8
-    Write-Host "  Windows Terminal -> $schemeName" -ForegroundColor Green
+    $json = $wt | ConvertTo-Json -Depth 20
+    if ($prev.TrimEnd() -ne $json.TrimEnd()) {
+      Backup-File $wtPath
+      Set-Content $wtPath $json -Encoding UTF8
+      Write-Host "  Windows Terminal -> $schemeName" -ForegroundColor Green
+    } else {
+      Write-Host "  Windows Terminal -> $schemeName (already set)" -ForegroundColor DarkGray
+    }
   } else { Write-Host "  Windows Terminal settings not found, skipped" -ForegroundColor Yellow }
 } catch { Write-Warning "Windows Terminal failed: $_" }

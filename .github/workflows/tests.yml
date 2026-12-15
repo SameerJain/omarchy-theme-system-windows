@@ -25,3 +25,5 @@ jobs:
         run: ./tests/Test-Themes.ps1
       - name: Apply and restore in a sandbox
         run: ./tests/Test-ApplyRestore.ps1
+      - name: Picker smoke test
+        run: ./tests/Test-PickerSmoke.ps1

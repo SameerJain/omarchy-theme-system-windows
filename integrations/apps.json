@@ -9,7 +9,7 @@
     "key": "terminal",
     "label": "Terminal",
     "file": "terminal.ps1",
-    "detect": "Test-Path \"$env:LOCALAPPDATA\\Packages\\Microsoft.WindowsTerminal_8wekyb3d8bbwe\\LocalState\\settings.json\""
+    "detect": "(Test-Path \"$env:LOCALAPPDATA\\Packages\\Microsoft.WindowsTerminal_8wekyb3d8bbwe\\LocalState\\settings.json\") -or (Test-Path \"$env:LOCALAPPDATA\\Packages\\Microsoft.WindowsTerminalPreview_8wekyb3d8bbwe\\LocalState\\settings.json\") -or (Test-Path \"$env:LOCALAPPDATA\\Microsoft\\Windows Terminal\\settings.json\") -or (Test-Path \"$env:LOCALAPPDATA\\Microsoft\\Windows Terminal Preview\\settings.json\")"
   },
   {
     "key": "vscode",
@@ -139,7 +139,15 @@
     "key": "opencode",
     "label": "OpenCode",
     "file": "opencode.ps1",
-    "detect": "[bool](Get-Command opencode -ErrorAction SilentlyContinue)"
+    "detect": "[bool](Get-Command opencode -ErrorAction SilentlyContinue)",
+    "note": "Custom Omarchy theme per palette; updates live on next launch"
+  },
+  {
+    "key": "claude",
+    "label": "Claude Code",
+    "file": "claude.ps1",
+    "detect": "Test-Path \"$env:USERPROFILE\\.claude\"",
+    "note": "Custom theme in ~/.claude/themes; running sessions hot-reload"
   },
   {
     "key": "powertoys",

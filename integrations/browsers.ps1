@@ -32,11 +32,37 @@ function Set-BrowserPolicy($br) {
   }
 }
 
+function Get-BrowserPolicy($br) {
+  $k = "HKCU:\$($br.Key)"
+  $cur = Get-ItemProperty $k -ErrorAction SilentlyContinue
+  return @{ color = $cur.BrowserThemeColor; scheme = $cur.BrowserColorScheme }
+}
+function BrowserUpToDate($br) {
+  $cur = Get-BrowserPolicy $br
+  return ($cur.color -eq $themeHex) -and ($cur.scheme -eq 'device')
+}
+function RestoreUpToDate($br) {
+  $cur = Get-BrowserPolicy $br
+  return (-not $cur.color) -and (-not $cur.scheme)
+}
+
 $needAdmin = @()
+$changed = @{}
 foreach ($br in $found) {
-  try { Set-BrowserPolicy $br } catch {
-    if ($_.Exception -is [UnauthorizedAccessException] -or $_.Exception -is [Security.SecurityException]) { $needAdmin += $br }
-    else { Write-Warning "$($br.Label) policy failed: $_" }
+  if ($Restore) {
+    if (RestoreUpToDate $br) { $changed[$br.Label] = $false } else {
+      try { Set-BrowserPolicy $br; $changed[$br.Label] = $true } catch {
+        if ($_.Exception -is [UnauthorizedAccessException] -or $_.Exception -is [Security.SecurityException]) { $needAdmin += $br }
+        else { Write-Warning "$($br.Label) policy failed: $_" }
+      }
+    }
+  } else {
+    if (BrowserUpToDate $br) { $changed[$br.Label] = $false } else {
+      try { Set-BrowserPolicy $br; $changed[$br.Label] = $true } catch {
+        if ($_.Exception -is [UnauthorizedAccessException] -or $_.Exception -is [Security.SecurityException]) { $needAdmin += $br }
+        else { Write-Warning "$($br.Label) policy failed: $_" }
+      }
+    }
   }
 }
 
@@ -51,11 +77,12 @@ if ($needAdmin.Count -and -not $env:OMARCHY_TEST) {
   $enc = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes(($cmds -join "`n")))
   try { Start-Process powershell -Verb RunAs -Wait -WindowStyle Hidden -ArgumentList '-NoProfile', '-EncodedCommand', $enc -ErrorAction Stop } catch {}
   foreach ($br in $needAdmin) {
-    try { Set-BrowserPolicy $br } catch { Write-Host "  $($br.Label) skipped: the admin prompt was declined" -ForegroundColor Yellow; $found = @($found | Where-Object { $_ -ne $br }) }
+    try { Set-BrowserPolicy $br; $changed[$br.Label] = $true } catch { Write-Host "  $($br.Label) skipped: the admin prompt was declined" -ForegroundColor Yellow; $found = @($found | Where-Object { $_ -ne $br }) }
   }
 }
 
 foreach ($br in $found) {
+  if (-not $changed[$br.Label]) { Write-Host "  $($br.Label) -> already set" -ForegroundColor DarkGray; continue }
   $live = $br.Exe -and (Get-Process ([IO.Path]::GetFileNameWithoutExtension($br.Exe)) -ErrorAction SilentlyContinue | Where-Object { try { $_.Path -eq $br.Exe } catch { $false } })
   # an open browser gets the command line, reloads its policies and exits the new process at once
   if ($live) { Start-Process $br.Exe -ArgumentList '--refresh-platform-policy', '--no-startup-window' }

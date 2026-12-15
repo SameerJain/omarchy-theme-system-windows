@@ -28,8 +28,9 @@ try {
   }
   # Obsidian keeps appearance.json in memory and writes it back on exit, so close it first.
   # Close gently so it saves the note being typed; force only if it hangs.
-  $obProcs = @(Get-Process Obsidian -ErrorAction SilentlyContinue)
+  $obProcs = @()
   $obExe = $null
+  if (-not $env:OMARCHY_TEST) { $obProcs = @(Get-Process Obsidian -ErrorAction SilentlyContinue) }
   if ($obProcs.Count -gt 0) {
     try { $obExe = $obProcs[0].Path } catch {}
     foreach ($p in $obProcs) { try { $p.CloseMainWindow() | Out-Null } catch {} }
@@ -78,5 +79,5 @@ try {
       }
     }
   }
-  if ($obExe) { Start-Process $obExe }
+  if ($obExe -and -not $env:OMARCHY_TEST) { Start-Process $obExe }
 } catch { Write-Warning "Obsidian failed: $_" }

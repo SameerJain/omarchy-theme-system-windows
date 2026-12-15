@@ -5,8 +5,8 @@ $ErrorActionPreference = 'Stop'
 $Root = Split-Path -Parent $PSScriptRoot
 $Sandbox = Join-Path ([IO.Path]::GetTempPath()) "omarchy-test-$([guid]::NewGuid().ToString('N').Substring(0,8))"
 # Obsidian and Vencord rewrite their own JSON layout, so those files compare by content, not bytes
-$Reformatted = '\\(appearance|app)\.json$|\\Vencord\\settings\\settings\.json$'
-$Apps = 'vscode,cursor,obsidian,firefox,zen,alacritty,wezterm,nvim,discord'
+$Reformatted = '\\(appearance|app)\.json$|\\Vencord\\settings\\settings\.json$|\\LocalState\\settings\.json$|\\\.config\\opencode\\cli\.json$|\\\.claude\\settings\.json$'
+$Apps = 'vscode,cursor,obsidian,firefox,zen,alacritty,wezterm,nvim,discord,terminal,opencode,claude'
 
 $files = [ordered]@{
   'AppData\Code\User\settings.json' = "{`n  // my settings`n  `"editor.fontSize`": 14,`n  `"workbench.colorTheme`": `"Monokai`",`n  `"workbench.colorCustomizations`": { `"editor.background`": `"#000000`" },`n}`n"
@@ -22,6 +22,9 @@ $files = [ordered]@{
   'Home\.config\wezterm\wezterm.lua' = "return {}`n"
   'LocalAppData\nvim\lua\plugins\mine.lua' = "return {}`n"
   'AppData\Vencord\settings\settings.json' = '{"autoUpdate": true, "enabledThemes": ["mine.css"], "plugins": {"ClientTheme": {"enabled": false, "color": "313338"}, "Other": {"enabled": true}}}'
+  'LocalAppData\Packages\Microsoft.WindowsTerminal_8wekyb3d8bbwe\LocalState\settings.json' = '{"defaultProfile":"{61c54bbd-c2c6-5271-96e7-009a87ff44bf}","profiles":{"defaults":{},"list":[]},"schemes":[{"name":"Campbell","background":"#0C0C0C"}]}'
+  'Home\.config\opencode\cli.json' = '{"model":"test","theme":{"name":"tokyonight","mode":"dark"}}'
+  'Home\.claude\settings.json' = '{"env":{"FOO":"bar"},"permissions":{"allow":["Bash(ls)"]}}'
 }
 
 function Snapshot {

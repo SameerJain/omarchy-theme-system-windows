@@ -2,6 +2,7 @@
 # Features: live self-theming, type-to-search, keyboard control, remembered choices,
 # per-app toggles with install detection, theme install from URL,
 # terminal/editor/browser preview, apply log.
+param([switch]$SmokeTest)
 Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase
 # PS 5.1 reads files without a byte-order mark as ANSI, which garbles names like Rosé Pine
 $PSDefaultParameterValues['Get-Content:Encoding'] = 'UTF8'
@@ -108,7 +109,7 @@ foreach ($a in $AppDefs) { try { $a.Found = [bool](& $a.Test) } catch { $a.Found
         </ScrollViewer>
         <TextBlock x:Name="Status" Text="Select a theme, tick apps, Apply." Foreground="#7aa2f7" Margin="0,10,0,0" TextWrapping="Wrap"/>
         <ProgressBar x:Name="Progress" Height="6" Margin="0,6,0,0" Minimum="0" Maximum="1" Visibility="Collapsed" Foreground="#7aa2f7" Background="#16161e" BorderThickness="0"/>
-        <TextBox x:Name="LogBox" Height="110" Margin="0,8,0,0" FontFamily="Consolas" FontSize="11" Background="#16161e" Foreground="#787c99" BorderBrush="#292e42" IsReadOnly="True" VerticalScrollBarVisibility="Auto" TextWrapping="Wrap"/>
+        <TextBox x:Name="LogBox" Height="110" Margin="0,8,0,0" Visibility="Collapsed" FontFamily="Consolas" FontSize="11" Background="#16161e" Foreground="#787c99" BorderBrush="#292e42" IsReadOnly="True" VerticalScrollBarVisibility="Auto" TextWrapping="Wrap"/>
       </StackPanel>
       </ScrollViewer>
     </Grid>
@@ -174,8 +175,11 @@ $BtnInstall = $win.FindName("BtnInstall")
 
 $Shown = @()
 $NormalLabel = "<< Normal (pre-Omarchy look)"
-# cards show a 300px decode, not the full wallpaper (the theme folders hold ~76 MB of art)
+# cards show a 300px decode, not the full wallpaper. Decodes run a few at a time on the
+# UI thread after the window is up, so the window opens instantly instead of waiting
+# for every theme's full wallpaper to decode first.
 $ThumbCache = @{}
+$script:ThumbQueue = @()
 function Get-Thumb($path) {
   if (-not $path -or -not (Test-Path $path)) { return $null }
   if (-not $ThumbCache[$path]) {
@@ -188,10 +192,31 @@ function Get-Thumb($path) {
   }
   return $ThumbCache[$path]
 }
+function Get-PreviewPath($t) {
+  $preview = Join-Path $ThemesDir "$($t.name)\preview.png"
+  if (-not (Test-Path $preview)) { $preview = Join-Path $ThemesDir "$($t.name)\backgrounds\omarchy.png" }
+  if (-not (Test-Path $preview)) { $preview = (Get-ChildItem (Join-Path $ThemesDir "$($t.name)\backgrounds") -File -ErrorAction SilentlyContinue | Sort-Object Name | Select-Object -First 1 -ExpandProperty FullName) }
+  return $preview
+}
+$ThumbTimer = New-Object Windows.Threading.DispatcherTimer
+$ThumbTimer.Interval = [TimeSpan]::FromMilliseconds(40)
+$ThumbTimer.Add_Tick({
+  for ($i = 0; $i -lt 2 -and $script:ThumbQueue.Count -gt 0; $i++) {
+    $job = $script:ThumbQueue[0]
+    $script:ThumbQueue = @($script:ThumbQueue | Select-Object -Skip 1)
+    $img = Get-Thumb $job.path
+    # Refresh-List may have rebuilt the list since this was queued; ignore stale jobs
+    if ($job.list -ne $ThemeList.Items -or $job.index -ge $ThemeList.Items.Count) { continue }
+    $old = $ThemeList.Items[$job.index]
+    $ThemeList.Items[$job.index] = [pscustomobject]@{ Label=$old.Label; Preview=$img; CardBg=$old.CardBg; CardFg=$old.CardFg }
+  }
+  if ($script:ThumbQueue.Count -eq 0) { $ThumbTimer.Stop() }
+})
 
 function Refresh-List {
   $ThemeList.Items.Clear()
   $script:Shown = @()
+  $script:ThumbQueue = @()
   $q = $Search.Text.Trim()
   if (-not $q) {
     $label = if (Test-Path $BaselinePath) { $NormalLabel } else { "Normal (apply a theme first to record it)" }
@@ -200,14 +225,12 @@ function Refresh-List {
   }
   foreach ($t in $Themes) {
     if ($q -and "$($t.displayName) $($t.name)" -notlike "*$q*") { continue }
-    # Omarchy's preview.png, else the theme's first background
-    $preview = Join-Path $ThemesDir "$($t.name)\preview.png"
-    if (-not (Test-Path $preview)) { $preview = Join-Path $ThemesDir "$($t.name)\backgrounds\omarchy.png" }
-    if (-not (Test-Path $preview)) { $preview = (Get-ChildItem (Join-Path $ThemesDir "$($t.name)\backgrounds") -File -ErrorAction SilentlyContinue | Sort-Object Name | Select-Object -First 1 -ExpandProperty FullName) }
-    [void]$ThemeList.Items.Add([pscustomobject]@{ Label=$t.displayName; Preview=(Get-Thumb $preview); CardBg=$t.background; CardFg=$t.foregroundBright })
+    [void]$ThemeList.Items.Add([pscustomobject]@{ Label=$t.displayName; Preview=$null; CardBg=$t.background; CardFg=$t.foregroundBright })
+    $script:ThumbQueue += @{ list=$ThemeList.Items; index=$ThemeList.Items.Count - 1; path=(Get-PreviewPath $t) }
     $script:Shown += $t
   }
   if ($ThemeList.Items.Count -gt 0) { $ThemeList.SelectedIndex = [Math]::Min($(if ($q) { 0 } else { 1 }), $ThemeList.Items.Count - 1) }
+  if ($script:ThumbQueue.Count) { $ThumbTimer.Start() }
 }
 
 function Get-Wallpapers($t) {
@@ -363,13 +386,14 @@ function Get-ResultSummary {
   try {
     $latest = Get-ChildItem (Join-Path $LogDir "*.log") -ErrorAction Stop | Sort-Object LastWriteTime -Descending | Select-Object -First 1
     $lines = @(Get-Content $latest.FullName | Where-Object { $_ -match '^  \S' })
-    $skipped = @($lines | Where-Object { $_ -match 'skipped|not found|not installed' }).Count
+    $missing = @($lines | Where-Object { $_ -match 'not found|not installed' }).Count
+    $skipped = @($lines | Where-Object { $_ -match 'skipped' -and $_ -notmatch 'not found|not installed' }).Count
     $restart = @($lines | Where-Object { $_ -match 'restart|reopen' }).Count
     $admin = @($lines | Where-Object { $_ -match 'admin' }).Count
     $failed = @(Get-Content $latest.FullName | Where-Object { $_ -match 'WARNING' }).Count
-    $parts = @("$($lines.Count - $skipped) done"); if ($skipped) { $parts += "$skipped skipped" }
+    $parts = @("$($lines.Count - $skipped - $missing) done"); if ($missing) { $parts += "$missing not installed" }; if ($skipped) { $parts += "$skipped skipped" }
     if ($restart) { $parts += "$restart need a restart" }; if ($admin) { $parts += "$admin need admin" }; if ($failed) { $parts += "$failed failed" }
-    return " (" + ($parts -join ", ") + "; details below)"
+    return " (" + ($parts -join ", ") + ")"
   } catch { return "" }
 }
 
@@ -511,6 +535,20 @@ $want = if ($Prefs.theme) { $Prefs.theme } else { 'tokyo-night' }
 $idx = 1
 for ($i = 0; $i -lt $Shown.Count; $i++) { if ($Shown[$i].name -eq $want) { $idx = $i } }
 $ThemeList.SelectedIndex = $idx
+if ($SmokeTest) {
+  # CI check: the window must open, render the list and close on its own. Any
+  # exception above exits non-zero; reaching here with 0 counts means it worked.
+  $close = New-Object Windows.Threading.DispatcherTimer
+  $close.Interval = [TimeSpan]::FromSeconds(3)
+  $close.Add_Tick({ $win.Close() })
+  $close.Start()
+  [void]$win.ShowDialog()
+  if ($ThemeList.Items.Count -eq 0) { throw "Picker smoke test: no themes listed" }
+  # PowerShell 5.1 does not reliably report a child's exit code, so the test checks this file.
+  [IO.File]::WriteAllText((Join-Path $env:TEMP 'omarchy-picker-smoke.txt'), "passed $($ThemeList.Items.Count)")
+  Write-Host "Picker smoke test passed ($($ThemeList.Items.Count) entries, window opened and closed)."
+  exit 0
+}
 # a hotkey launch can open behind the active window, so bring it to the front once drawn
 $win.Add_ContentRendered({ $win.Topmost = $true; $win.Activate(); $win.Topmost = $false; [void]$Search.Focus() })
 [void]$win.ShowDialog()

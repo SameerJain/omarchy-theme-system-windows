@@ -32,12 +32,16 @@ and themes, and publishes the zip as a GitHub Release.
 
 Coordinated Omarchy-style theming across the whole PC. One theme switch updates
 everything below. Palettes are Omarchy's own (`omacom/omarchy` quattro branch).
-**25 themes, 72 real Omarchy wallpapers, 72 icons.**
+**29 themes, 121 Omarchy wallpapers (highest-resolution copies kept), 87 icons.**
 
 ## App and picker
 - Double-click `dist\OmarchyThemeSystem.exe`. It opens the picker and stays in
   the notification area: right-click the icon for **Random theme**, every theme,
-  **Start with Windows** and **Random theme at startup**. It adds itself to the
+  **Start with Windows**, **Random theme at startup**, **Change theme daily**
+  (a new random theme each calendar day; the tray app starts with Windows and
+  rolls over at midnight) and **Pre-install all themes** (all VS Code/Cursor
+  extensions, OpenCode themes, Obsidian snippets, btop themes and Windows
+  Terminal schemes, without switching your current look). It adds itself to the
   Start menu and to Apps & features (Uninstall there removes what it added).
 - Or use the Desktop shortcut **Omarchy Theme System for Windows**
   (`Ctrl+Alt+O`), or run `Launch-Picker.vbs` from a source checkout. Only one
@@ -47,7 +51,8 @@ everything below. Palettes are Omarchy's own (`omacom/omarchy` quattro branch).
 powershell -ExecutionPolicy Bypass -File "$HOME\omarchy-theme-system-windows\picker\OmarchyPicker.ps1"
 ```
 Type to search, browse with the arrow keys, and press Enter to apply (Esc
-closes). Pick **<< Normal** to put back your pre-Omarchy look. Choose a
+closes). The window opens instantly even with every theme listed: wallpaper
+previews decode a few at a time after it is up. Pick **<< Normal** to put back your pre-Omarchy look. Choose a
 wallpaper with live preview, tick the apps, hit **Apply**. The picker remembers
 your last theme and ticked apps, and the status line sums up which apps were
 done, skipped, or need a restart or admin rights.
@@ -69,17 +74,18 @@ powershell -ExecutionPolicy Bypass -File "$HOME\omarchy-theme-system-windows\scr
 ```
 
 ## What gets themed (verified working, apply -> restore -> re-apply tested)
-- **Windows Terminal** — scheme `Omarchy <Name>`, set as default.
+- **Windows Terminal** — scheme `Omarchy <Name>`, set as default. Works with
+  Store, Preview and unpackaged installs (each keeps settings.json in a
+  different folder); pre-install puts every theme's scheme in, keeping yours.
 - **VS Code** — `workbench.colorTheme` set to Omarchy's own choice per theme
   (name + extension from the theme's `vscode.json`). Extensions auto-install on
   apply. Only the theme line changes, so comments and your own
   `colorCustomizations` stay as they are.
 - **Cursor** — same theme-name treatment as VS Code (it shares the settings format).
 - **Windows** — dark/light mode, accent color, desktop wallpaper (Omarchy's own
-  art from `themes\<theme>\backgrounds\`, first file by name). The set and order
-  match upstream [omarchy-themes-backgrounds](https://github.com/omacom/omarchy-themes-backgrounds);
-  where we had the same picture at a higher resolution we kept ours. Some are
-  `.webp`, which Windows 11 shows natively. `-Wallpaper <path|keep>` overrides.
+  art from `themes\<theme>\backgrounds\`, first file by name). Wallpaper is set
+  to **Fit** (`WallpaperStyle 6`) so the image is never zoomed/cropped to fill
+  the screen. The set and order match upstream [omarchy-themes-backgrounds](https://github.com/omacom/omarchy-themes-backgrounds); where we had the same picture at a higher resolution we kept ours. Some are `.webp`, which Windows 11 shows natively. `-Wallpaper <path|keep>` overrides.
 - **Flow Launcher** — `Win11Dark`/`Win11Light` to match (stopped first so it
   can't revert the write, then restarted).
 - **PowerToys** — theme locked to dark/light/system to match (was `system`).
@@ -109,7 +115,10 @@ powershell -ExecutionPolicy Bypass -File "$HOME\omarchy-theme-system-windows\scr
   so no app can set them locally. With Vencord (or Vesktop/Equicord), the
   built-in **ClientTheme** plugin, Vencord's recreation of that Nitro feature,
   is switched on and an `omarchy.css` theme sets its color plus accent and
-  text. BetterDiscord gets the same theme. The first apply restarts Discord
+  text. BetterDiscord gets the same theme. The CSS covers Discord's
+  highlight/match colors too (hover, active, message/keyword highlight,
+  mention, interactive selection, and `::selection` tinted from the accent),
+  so search and message highlights match the theme. The first apply restarts Discord
   once to switch these on (Discord rewrites its settings from memory); after
   that the theme file is just rewritten and Discord updates live. With neither installed it stages the CSS and links the
   Vencord and BetterDiscord downloads.
@@ -132,9 +141,13 @@ powershell -ExecutionPolicy Bypass -File "$HOME\omarchy-theme-system-windows\scr
 - **mintty (Git Bash)** — `~/.minttyrc` palette generated (only if you had none).
 - **Neovim** — for a LazyVim config, drops Omarchy's own `neovim.lua` plugin
   spec into `lua\plugins\omarchy-theme.lua` (18 themes; others keep yours).
-- **OpenCode TUI** — `cli.json` theme name + mode (closest documented built-in,
-  e.g. `tokyonight`; see `opencode.ai/docs/themes`). Restore only puts the
-  theme setting back.
+- **OpenCode TUI** — a custom Omarchy V2 theme per palette is generated
+  (`~/.config/opencode/themes/omarchy-<theme>.json`, hue steps derived from
+  the palette) and selected in `cli.json` (`theme.name` + light/dark mode).
+  Restore only puts the theme setting back.
+- **Claude Code** — a custom theme rendered from the palette
+  (`~/.claude/themes/omarchy.json`, `theme: custom:omarchy`); running sessions
+  hot-reload it when the file changes.
 - **JetBrains IDEs** (CLion/GoLand/IntelliJ/PyCharm/RustRover/WebStorm) —
   editor scheme flips light/dark only (`Default`/`Darcula`); full chrome needs a
   theme plugin from the marketplace.
@@ -168,11 +181,17 @@ build, so it isn't covered (use WezTerm or Alacritty).
 on a machine records the current Windows, editor, launcher, console, and icon
 settings there, before changing anything, and `-Restore` puts those back.
 
-## Themes (24)
-anduril-bluechip, catppuccin, catppuccin-latte, ethereal, everforest,
-flexoki-light, gruvbox, hackerman, jade-horse, kanagawa, last-horizon, lumon,
-lupine, matte-black, miasma, nord, retro-82, ristretto, rose-pine, solitude,
-starship, tokyo-night, vantablack, white.
+## Themes (29)
+anduril-bluechip, bluedotrb, catppuccin, catppuccin-latte, dotrb, ethereal,
+everforest, flexoki-dark, flexoki-light, gruvbox, hackerman, jade-horse,
+kanagawa, last-horizon, lumon, lupine, matte-black, miasma, nord, osaka-jade,
+retro-82, ristretto, rose-pine, solitude, starship, tokyo-night, vantablack,
+void, white.
+
+The first 24 plus Osaka Jade track upstream Omarchy; bluedotrb, dotrb,
+flexoki-dark and void are community Omarchy themes (from
+[awesome-omarchy](https://github.com/Wheel-Smith/awesome-omarchy)) vendored
+with the same folder format and highest-resolution wallpapers available.
 
 ## Backups
 Every touched file keeps a `.bak-omarchy` copy beside it. Delete them when happy.
@@ -186,7 +205,7 @@ omarchy-theme-system-windows/
                  windows.json (Windows-only extras such as backgroundDark)
   templates/     Omarchy's app templates (Obsidian, btop, Chromium)
   integrations/  one <app>.ps1 per app; apps.json lists labels, detection, order
-  scripts/       Set-OmarchyTheme.ps1 (-Theme/-RestartApps/-Apps/-Restore/-Wallpaper),
+  scripts/       Set-OmarchyTheme.ps1 (-Theme/-RestartApps/-Apps/-Restore/-Wallpaper/-Preinstall),
                  Install-OmarchyTheme.ps1, Update-OmarchyThemePicker.ps1
   picker/        OmarchyPicker.ps1
   icons/         generated folder/recycle/this-pc icons per theme

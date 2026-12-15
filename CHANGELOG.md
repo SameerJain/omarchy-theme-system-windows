@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.1.0
+
+- Wallpapers are no longer zoomed: the desktop is set to Fit (`WallpaperStyle 6`), so the whole image shows instead of being cropped to fill the screen.
+- Faster picker startup: the window opens instantly with all 29 themes listed; wallpaper previews decode a few at a time after it is up instead of blocking the first frame.
+- Change theme daily: the tray app can switch to a new random theme each calendar day (starts with Windows, rolls over at midnight, records the last date in `app.json`).
+- Pre-install all themes: one switch stages everything for all 29 themes without changing your current look — VS Code/Cursor extensions, OpenCode custom themes, Obsidian snippets per vault, btop themes, and every Windows Terminal scheme.
+- OpenCode now uses a generated custom theme per palette (`~/.config/opencode/themes/omarchy-<theme>.json`) instead of the closest built-in.
+- New Claude Code integration (custom theme in `~/.claude/themes`, hot-reloads in running sessions) and Windows Terminal support for Store, Preview and unpackaged settings paths.
+- Discord CSS now covers highlight matching: message highlight, mention, keyword highlight, hover/active, interactive selection and `::selection`, all tinted from the accent.
+- Browsers (Chrome/Chromium/Edge/Brave) and Zen/Firefox/Thunderbird skip registry and file writes when nothing changed, so re-applying the same theme is near-instant.
+- Added 4 community Omarchy themes (bluedotrb, dotrb, flexoki-dark, void) with generated icons; 29 themes and 121 highest-resolution wallpapers total.
+- Picker WPF smoke test in CI (`tests/Test-PickerSmoke.ps1`); sandboxed apply/restore never closes your apps.
+
 ## 1.0.0
 
 - Faster applies: the wallpaper/accent helper is compiled once and cached instead of on every apply, Spicetify and the icon cache refresh run without holding up the rest, fixed sleeps became waits that end as soon as the app exits, and the most visible apps (Windows, Terminal, editors, browsers, Discord) go first while restart-heavy ones go last.

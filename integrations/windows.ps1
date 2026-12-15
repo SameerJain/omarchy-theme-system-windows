@@ -72,17 +72,21 @@ try {
   else {
   if ($Wallpaper -ne "" -and (Test-Path $Wallpaper)) { $wall = $Wallpaper }
   else { $wall = Get-ChildItem (Join-Path $ThemeDir 'backgrounds') -File -ErrorAction SilentlyContinue | Sort-Object Name | Select-Object -First 1 -ExpandProperty FullName }
-  $style = "10"
+  # 6 = Fit: show the whole image without cropping/zooming it to fill the screen
+  $style = "6"
   if ($Restore) { $wall = $B.wallpaper; $style = $O.wallpaperStyle }
   if ($wall -and (Test-Path $wall)) {
-    $curWall = Get-Reg "HKCU:\Control Panel\Desktop" 'Wallpaper' ''
-    if (-not $Restore -and ($curWall -eq $wall)) {
+    $desk = "HKCU:\Control Panel\Desktop"
+    $curWall = Get-Reg $desk 'Wallpaper' ''
+    $curStyle = [string](Get-Reg $desk 'WallpaperStyle' '')
+    $curTile = [string](Get-Reg $desk 'TileWallpaper' '')
+    if (-not $Restore -and ($curWall -eq $wall) -and ($curStyle -eq $style) -and ($curTile -eq '0')) {
       Write-Host "  Wallpaper -> already $wall" -ForegroundColor DarkGray
     } else {
     Use-Native
-    Set-ItemProperty -Path "HKCU:\Control Panel\Desktop" -Name "Wallpaper" -Value $wall
-    Set-ItemProperty -Path "HKCU:\Control Panel\Desktop" -Name "WallpaperStyle" -Value $style
-    Set-ItemProperty -Path "HKCU:\Control Panel\Desktop" -Name "TileWallpaper" -Value "0"
+    Set-ItemProperty -Path $desk -Name "Wallpaper" -Value $wall
+    Set-ItemProperty -Path $desk -Name "WallpaperStyle" -Value $style
+    Set-ItemProperty -Path $desk -Name "TileWallpaper" -Value "0"
     [OmarchyNative]::SystemParametersInfo(20, 0, $wall, 3) | Out-Null
     Write-Host "  Wallpaper -> $wall" -ForegroundColor Green
     }

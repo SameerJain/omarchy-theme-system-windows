@@ -45,8 +45,13 @@ static class App
         tray.ContextMenuStrip.Opening += (_, _) => BuildMenu();
         BuildMenu();
 
-        if (startup && Prefs(AppPrefs)?["randomizeOnStartup"]?.GetValue<bool>() == true) ApplyRandom();
+        if (startup) MaybeApplyDaily();
+        if (startup && !DailyOn() && Prefs(AppPrefs)?["randomizeOnStartup"]?.GetValue<bool>() == true) ApplyRandom();
         if (!startup) OpenPicker();
+        // a running tray app rolls the daily theme over at midnight without a restart
+        var dailyTicker = new System.Windows.Forms.Timer { Interval = 60_000 };
+        dailyTicker.Tick += (_, _) => MaybeApplyDaily();
+        dailyTicker.Start();
         Application.Run();
         tray.Visible = false;
     }
@@ -78,6 +83,17 @@ static class App
             if (!random.Checked) SetStartup(true);
         };
         m.Items.Add(random);
+        var daily = new ToolStripMenuItem("Change theme daily") { Checked = DailyOn() };
+        daily.Click += (_, _) =>
+        {
+            var p = Prefs(AppPrefs) ?? new JsonObject();
+            p["changeDaily"] = !daily.Checked;
+            if (!daily.Checked) p["lastDailyDate"] = DateTime.Today.ToString("yyyy-MM-dd");
+            Save(AppPrefs, p);
+            if (!daily.Checked) { SetStartup(true); ApplyRandom(); }
+        };
+        m.Items.Add(daily);
+        m.Items.Add("Pre-install all themes", null, (_, _) => Preinstall());
         m.Items.Add(new ToolStripSeparator());
         m.Items.Add("Exit", null, (_, _) => Application.Exit());
     }
@@ -92,6 +108,33 @@ static class App
         string.Join(' ', name.Split('-').Select(w => w.Length > 0 ? char.ToUpper(w[0]) + w[1..] : w));
 
     static string? CurrentTheme() => Prefs(PickerPrefs)?["theme"]?.GetValue<string>();
+
+    static bool DailyOn() => Prefs(AppPrefs)?["changeDaily"]?.GetValue<bool>() == true;
+
+    // Applies a random theme at most once per calendar day while daily change is on.
+    static void MaybeApplyDaily()
+    {
+        if (!DailyOn()) return;
+        var today = DateTime.Today.ToString("yyyy-MM-dd");
+        if (Prefs(AppPrefs)?["lastDailyDate"]?.GetValue<string>() == today) return;
+        var p = Prefs(AppPrefs) ?? new JsonObject();
+        p["lastDailyDate"] = today;
+        Save(AppPrefs, p);
+        ApplyRandom();
+    }
+
+    static void Preinstall()
+    {
+        var theme = CurrentTheme() ?? "tokyo-night";
+        var script = Path.Combine(Root, "scripts", "Set-OmarchyTheme.ps1");
+        var proc = Run("powershell.exe", $"-NoProfile -ExecutionPolicy Bypass -File \"{script}\" -Theme {theme} -Preinstall");
+        tray?.ShowBalloonTip(2000, "Omarchy", "Pre-installing all theme assets...", ToolTipIcon.None);
+        if (proc != null)
+        {
+            proc.EnableRaisingEvents = true;
+            proc.Exited += (_, _) => ui?.Post(_ => tray?.ShowBalloonTip(2000, "Omarchy", "Pre-install finished", ToolTipIcon.None), null);
+        }
+    }
 
     static void ApplyRandom()
     {

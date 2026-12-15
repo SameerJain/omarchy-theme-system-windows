@@ -26,8 +26,17 @@ try {
     ":root, .theme-dark, .theme-light { --omarchy-bg: $($T.background); --omarchy-bg-dark: $($T.backgroundDark); --omarchy-fg: $($T.foregroundBright); --omarchy-muted: $Muted; --omarchy-accent: $($T.accent); --omarchy-selection: $($T.selectionBackground);",
     "  --brand-500: var(--omarchy-accent); --brand-560: var(--omarchy-accent); --brand-experiment: var(--omarchy-accent); --brand-experiment-560: var(--omarchy-accent);",
     "  --text-normal: var(--omarchy-fg); --text-default: var(--omarchy-fg); --text-muted: var(--omarchy-muted); --header-primary: var(--omarchy-fg); --header-secondary: var(--omarchy-muted);",
-    "  --interactive-normal: var(--omarchy-fg); --interactive-active: var(--omarchy-accent); --text-link: var(--omarchy-accent); --background-modifier-selected: var(--omarchy-selection);",
+    "  --interactive-normal: var(--omarchy-fg); --interactive-active: var(--omarchy-accent); --text-link: var(--omarchy-accent);",
+    "  --omarchy-hover: color-mix(in oklab, var(--omarchy-accent) 14%, transparent); --omarchy-active: color-mix(in oklab, var(--omarchy-accent) 24%, transparent); --omarchy-highlight: color-mix(in oklab, var(--omarchy-accent) 20%, transparent); --omarchy-mention: color-mix(in oklab, var(--omarchy-accent) 30%, transparent);",
+    "  --background-modifier-selected: var(--omarchy-active) !important; --background-modifier-hover: var(--omarchy-hover) !important; --background-modifier-active: var(--omarchy-active) !important;",
+    "  --mention-background: var(--omarchy-mention) !important; --mention-foreground: var(--omarchy-fg) !important;",
+    "  --message-highlight-background-default: var(--omarchy-highlight) !important; --message-highlight-background-hover: var(--omarchy-active) !important;",
+    "  --message-mentioned-background-default: var(--omarchy-highlight) !important; --message-mentioned-background-hover: var(--omarchy-active) !important;",
+    "  --keyword-highlight-background: var(--omarchy-mention) !important;",
+    "  --interactive-background-hover: var(--omarchy-hover) !important; --interactive-background-selected: var(--omarchy-active) !important; --interactive-background-active: var(--omarchy-active) !important;",
+    "  --interactive-text-default: var(--omarchy-fg) !important; --interactive-text-hover: var(--omarchy-fg) !important; --interactive-text-active: var(--omarchy-accent) !important; --interactive-icon-default: var(--omarchy-fg) !important; --interactive-icon-hover: var(--omarchy-fg) !important; --interactive-icon-active: var(--omarchy-accent) !important;",
     "  --background-base-lowest: var(--omarchy-bg-dark) !important; --background-base-lower: var(--omarchy-bg) !important; --background-base-low: var(--omarchy-bg) !important; }",
+    ".theme-dark ::selection, .theme-light ::selection { background: var(--omarchy-accent) !important; color: var(--omarchy-bg) !important; }",
     # an active Nitro gradient paints over everything; without these Discord falls back to the base colors above
     ".custom-theme-background { $((('', '-lowest', '-lower', '-low', '-high', '-higher', '-highest', '-chat', '-app-frame') | ForEach-Object { "--background-gradient$_`: initial !important;" }) -join ' ') }") -join "`n"
 

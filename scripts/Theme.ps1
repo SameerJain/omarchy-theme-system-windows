@@ -48,3 +48,24 @@ function Get-OmarchyThemes($root) {
   Get-ChildItem (Join-Path $root 'themes') -Directory | Where-Object { Test-Path (Join-Path $_.FullName 'colors.toml') } |
     Sort-Object Name | ForEach-Object { Import-OmarchyTheme $_.FullName }
 }
+# Windows Terminal's colour scheme entry for a loaded theme. Shared by the applier and preinstall.
+function Get-WindowsTerminalScheme($t) {
+  return [pscustomobject][ordered]@{
+    name = $t.windowsTerminal.schemeName
+    background = $t.background; foreground = $t.foregroundBright; cursorColor = $t.cursor
+    selectionBackground = $t.selectionBackground
+    black = $t.black; red = $t.red; green = $t.green; yellow = $t.yellow
+    blue = $t.blue; purple = $t.magenta; cyan = $t.cyan; white = $t.white
+    brightBlack = $t.brightBlack; brightRed = $t.brightRed; brightGreen = $t.brightGreen; brightYellow = $t.brightYellow
+    brightBlue = $t.brightBlue; brightPurple = $t.brightMagenta; brightCyan = $t.brightCyan; brightWhite = $t.brightWhite
+  }
+}
+# Store, Preview and unpackaged installs all keep settings.json in different folders.
+function Get-WindowsTerminalSettingsPaths {
+  return @(
+    "$env:LOCALAPPDATA\Packages\Microsoft.WindowsTerminal_8wekyb3d8bbwe\LocalState\settings.json",
+    "$env:LOCALAPPDATA\Packages\Microsoft.WindowsTerminalPreview_8wekyb3d8bbwe\LocalState\settings.json",
+    "$env:LOCALAPPDATA\Microsoft\Windows Terminal\settings.json",
+    "$env:LOCALAPPDATA\Microsoft\Windows Terminal Preview\settings.json"
+  )
+}

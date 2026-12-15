@@ -49,11 +49,13 @@ try {
           "#urlbar, #searchbar, .urlbar-input-container { background: var(--omarchy-bg-dark) !important; color: var(--omarchy-fg) !important; border-color: var(--omarchy-selection) !important; }",
           "#unifiedToolbar, #spacesToolbar, #folderPane, #threadPane, #messengerBody { background: var(--omarchy-bg-dark) !important; color: var(--omarchy-fg) !important; }",
           "#statuspanel-label { background: var(--omarchy-bg-dark) !important; color: var(--omarchy-fg) !important; border-color: var(--omarchy-accent) !important; }", $end) -join "`r`n"
-        [IO.File]::WriteAllText($cssPath, ($css + $block + "`r`n"), (New-Object Text.UTF8Encoding $false))
+        $next = $css + $block + "`r`n"
+        $cur = if (Test-Path $cssPath) { [IO.File]::ReadAllText($cssPath) } else { '' }
+        if ($cur -ne $next) { [IO.File]::WriteAllText($cssPath, $next, (New-Object Text.UTF8Encoding $false)) }
         $ptext = [IO.File]::ReadAllText($prefsPath); $pref = 'user_pref("toolkit.legacyUserProfileCustomizations.stylesheets", true);'
         if ($ptext -match $prefRx) { $ptext = [regex]::Replace($ptext, $prefRx, { param($m) $pref }) }
         else { $ptext += $(if ($ptext -and $ptext -notmatch '\n$') { "`n" }) + $pref + "`n" }
-        [IO.File]::WriteAllText($prefsPath, $ptext, (New-Object Text.UTF8Encoding $false))
+        if ([IO.File]::ReadAllText($prefsPath) -ne $ptext) { [IO.File]::WriteAllText($prefsPath, $ptext, (New-Object Text.UTF8Encoding $false)) }
         Write-Host "  $label -> $($T.displayName) chrome ($profile)" -ForegroundColor Green
       }
     }

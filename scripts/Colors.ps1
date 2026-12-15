@@ -16,3 +16,15 @@ function Get-Muted($t) {
   foreach ($c in $t.white, $t.brightBlack) { if ((Get-Contrast $c $t.background) -ge 3) { return $c } }
   return $t.foreground
 }
+# Blend two #rrggbb colors; $percent is how much of $b goes into the mix.
+function Mix-Hex($a, $b, $percent) {
+  $ha = ([string]$a).TrimStart('#'); $hb = ([string]$b).TrimStart('#')
+  if ($ha.Length -ne 6 -or $hb.Length -ne 6) { return $a }
+  try {
+    $p = [Math]::Max(0, [Math]::Min(100, [double]$percent)) / 100
+    return '#' + ((0, 2, 4 | ForEach-Object {
+      $v = ([Convert]::ToInt32($ha.Substring($_, 2), 16) * (1 - $p)) + ([Convert]::ToInt32($hb.Substring($_, 2), 16) * $p)
+      '{0:x2}' -f [int][Math]::Round($v)
+    }) -join '')
+  } catch { return $a }
+}
