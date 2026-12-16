@@ -13,7 +13,7 @@ foreach ($d in $dirs) {
   $t = Import-OmarchyTheme $d.FullName
   $bad = @($colors | Where-Object { $t.$_ -notmatch '^#[0-9a-fA-F]{6}$' })
   if ($bad) { $fail += "$($d.Name): missing or invalid $($bad -join ', ')"; continue }
-  if ($t.vscode.extension -and -not $t.vscode.colorTheme) { $fail += "$($d.Name): vscode extension without a theme name" }
+  if (-not $t.vscode.colorTheme) { $fail += "$($d.Name): no editor theme" }
   $fg = Get-Contrast $t.foreground $t.background
   if ($fg -lt 4.5) { $fail += "$($d.Name): foreground contrast {0:N2} < 4.5" -f $fg }
   $muted = Get-Contrast (Get-Muted $t) $t.background

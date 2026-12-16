@@ -81,26 +81,16 @@ function Render-Template($name, $theme = $T, $muted = $null) {
 # the first apply on a machine records what -Restore puts back, before anything is changed
 function Get-Reg($k, $n, $d) { try { $v = (Get-ItemProperty $k -Name $n -ErrorAction Stop).$n; if ($null -ne $v) { return $v } } catch {}; return $d }
 function Get-RegValueMap($k) {
-  # every value under a key, so restore can put back values the applier never touches
-  # (early applies wiped other DWM/Personalize values like EnableTransparency).
-  # Only scalars and number arrays are captured: registry values are one of those,
-  # and anything nested makes ConvertTo-Json warn (which the tests treat as failure).
   $m = [ordered]@{}
-  try {
-    $props = (Get-ItemProperty $k -ErrorAction Stop).PSObject.Properties | Where-Object { $_.MemberType -eq 'NoteProperty' }
-    foreach ($p in $props) {
-      $v = $p.Value
-      switch ($v.GetType().Name) {
-        'String' { $m[$p.Name] = $v }
-        'Int32' { $m[$p.Name] = $v }
-        'Int64' { $m[$p.Name] = $v }
-        'UInt32' { $m[$p.Name] = $v }
-        'Boolean' { $m[$p.Name] = $v }
-        'Byte[]' { $m[$p.Name] = [byte[]]$v }
-        default { $m[$p.Name] = [string]$v }
+  $key = Get-Item -LiteralPath $k -ErrorAction SilentlyContinue
+  if ($key) {
+    foreach ($name in $key.GetValueNames()) {
+      $value = $key.GetValue($name)
+      if ($value -is [string] -or $value -is [int] -or $value -is [long] -or $value -is [byte[]]) {
+        $m[$name] = $value
       }
     }
-  } catch {}
+  }
   return $m
 }
 function Save-Baseline {
@@ -205,8 +195,16 @@ function Install-EditorExt($cli, $ext) {
   $cmd = (Get-Command $cli -ErrorAction SilentlyContinue).Source
   if (-not $cmd) { return $false }
   try {
+    if ($ext -eq 'omarchy-local.palette-themes') {
+      $package = Join-Path $env:TEMP "omarchy-$([guid]::NewGuid()).vsix"
+      try {
+        & "$PSScriptRoot\Build-EditorThemes.ps1" -OutFile $package
+        $out = @(& $cmd --install-extension $package 2>&1)
+      } finally { Remove-Item -LiteralPath $package -Force -ErrorAction SilentlyContinue }
+      return (Test-EditorExt $cli $ext)
+    }
     $out = @(& $cmd --install-extension $ext 2>&1)
-    if (Test-EditorExt $cli $ext -or ([bool](& $cmd --list-extensions 2>$null | Where-Object { $_ -eq $ext }))) { return $true }
+    if ((Test-EditorExt $cli $ext) -or ([bool](& $cmd --list-extensions 2>$null | Where-Object { $_ -eq $ext }))) { return $true }
     if ($cli -eq 'cursor' -and (Copy-ExtFromVsCode $ext)) { return $true }
   } catch {}
   return $false
@@ -232,7 +230,7 @@ function Theme-ExtReady($cli) {
 # (a second or two each in Windows PowerShell 5.1), so build it once into a DLL and load that after.
 function Use-Native {
   if ('OmarchyNative' -as [type]) { return }
-  $dll = Join-Path $env:LOCALAPPDATA "OmarchyThemeSystem\OmarchyNative-$($PSVersionTable.PSVersion.Major)-2.dll"
+  $dll = Join-Path $env:LOCALAPPDATA "OmarchyThemeSystem\OmarchyNative-$($PSVersionTable.PSVersion.Major)-3.dll"
   if (Test-Path $dll) { Add-Type -Path $dll; return }
   New-Item (Split-Path $dll) -ItemType Directory -Force | Out-Null
   Add-Type -OutputAssembly $dll -TypeDefinition @"
@@ -251,46 +249,42 @@ public static class OmarchyNative {
   // IDesktopWallpaper (shell COM) can, and sets Fit independently per display.
   // Interface order is the documented vtable order; Position: 0 center, 1 tile,
   // 2 stretch, 3 fit, 4 fill, 5 span.
-  [ComImport, Guid("B47B6FC7-2C03-4F8D-8E3D-788E1C10917A"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+  [ComImport, Guid("B92B56A9-8B55-4E14-9A89-0199BBB6F93B"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
   private interface IDesktopWallpaper {
     [PreserveSig] int SetWallpaper([MarshalAs(UnmanagedType.LPWStr)] string monitorId, [MarshalAs(UnmanagedType.LPWStr)] string file);
     [PreserveSig] int GetWallpaper([MarshalAs(UnmanagedType.LPWStr)] string monitorId, [MarshalAs(UnmanagedType.LPWStr)] out string path);
     [PreserveSig] int GetMonitorDevicePathAt(uint monitorIndex, out IntPtr path);
     [PreserveSig] int GetMonitorDevicePathCount(out uint count);
-    void GetMonitorRECT(uint monitorIndex, out RECT rect);
-    [PreserveSig] int GetPosition(out int position);
-    [PreserveSig] int SetPosition(int position);
+    [PreserveSig] int GetMonitorRECT([MarshalAs(UnmanagedType.LPWStr)] string monitorId, out RECT rect);
     [PreserveSig] int SetBackgroundColor(uint color);
     [PreserveSig] int GetBackgroundColor(out uint color);
-    [PreserveSig] int SetSlideshow(IntPtr slideshow);
-    [PreserveSig] int GetSlideshow(out IntPtr slideshow);
-    [PreserveSig] int SetSlideshowOptions(int options);
-    [PreserveSig] int GetSlideshowOptions(out int options);
-    [PreserveSig] int GetStatus(out uint status);
-    [PreserveSig] int AdvanceSlideshow([MarshalAs(UnmanagedType.LPWStr)] string monitorId, int direction);
-    [PreserveSig] int Enable(bool enabled);
+    [PreserveSig] int SetPosition(int position);
   }
   [StructLayout(LayoutKind.Sequential)]
   private struct RECT { public int Left, Top, Right, Bottom; }
 
-  [ComImport, Guid("F728A3A2-68F3-4A7A-B194-A09CBD5FBCCB")]
+  [ComImport, Guid("C2CF3110-460E-4fc1-B9D0-8A1C0C9CC4BD")]
   private class DesktopWallpaperClass { }
 
   public static bool SetWallpaperPerMonitor(string[] images, bool fit) {
     try {
       var wp = (IDesktopWallpaper)Activator.CreateInstance(typeof(DesktopWallpaperClass));
       uint count = 0;
-      if (wp.GetMonitorDevicePathCount(out count) != 0 || count == 0) return false;
+      if (wp.GetMonitorDevicePathCount(out count) != 0 || count < 2 || images.Length == 0) return false;
+      if (wp.SetPosition(fit ? 3 : 4) != 0) return false;
+      int connected = 0;
       for (uint i = 0; i < count; i++) {
         IntPtr path;
-        if (wp.GetMonitorDevicePathAt(i, out path) != 0) continue;
+        if (wp.GetMonitorDevicePathAt(i, out path) != 0) return false;
         try {
           string id = Marshal.PtrToStringUni(path);
-          wp.SetWallpaper(id, images[i % images.Length]);
-          wp.SetPosition(fit ? 3 : 4);
+          RECT rect;
+          if (wp.GetMonitorRECT(id, out rect) != 0) continue;
+          if (wp.SetWallpaper(id, images[connected % images.Length]) != 0) return false;
+          connected++;
         } finally { Marshal.FreeCoTaskMem(path); }
       }
-      return true;
+      return connected > 1;
     } catch { return false; }
   }
   public static int MonitorCount() { return GetSystemMetrics(80); } // SM_CMONITORS
@@ -433,7 +427,7 @@ $omarchyTotal = $omarchySteps.Count + [int][bool]$RestartApps
 foreach ($omarchyApp in $omarchySteps) {
   # registry-writing + process-spawning integrations no-op in the sandbox: the test
   # snapshot only sees files, and these would touch the real registry/profile.
-  if ($env:OMARCHY_TEST -and $omarchyApp.key -in @('windows','console','icons','office','flow','rainmeter','spotify','omarchywm')) {
+  if ($env:OMARCHY_TEST -and $omarchyApp.file -in @('windows.ps1','browsers.ps1','console.ps1','icons.ps1','office.ps1','flow.ps1','rainmeter.ps1','spotify.ps1','omarchywm.ps1')) {
     Write-Host "  $($omarchyApp.label): skipped in sandbox test (real registry/process)" -ForegroundColor DarkGray
     continue
   }

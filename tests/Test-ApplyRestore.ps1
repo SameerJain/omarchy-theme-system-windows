@@ -21,6 +21,7 @@ $files = [ordered]@{
   'AppData\alacritty\alacritty.toml' = "[window]`nopacity = 0.9`n"
   'Home\.config\wezterm\wezterm.lua' = "return {}`n"
   'LocalAppData\nvim\init.lua' = "-- mine`n"
+  'LocalAppData\Discord-PhoenixData\device_prefs.json' = '{"keep":true}'
   'AppData\Vencord\settings\settings.json' = '{"autoUpdate": true, "enabledThemes": ["mine.css"], "plugins": {"ClientTheme": {"enabled": false, "color": "313338"}, "Other": {"enabled": true}}}'
   'LocalAppData\Packages\Microsoft.WindowsTerminal_8wekyb3d8bbwe\LocalState\settings.json' = '{"defaultProfile":"{61c54bbd-c2c6-5271-96e7-009a87ff44bf}","profiles":{"defaults":{},"list":[]},"schemes":[{"name":"Campbell","background":"#0C0C0C"}]}'
   'Home\.config\opencode\cli.json' = '{"model":"test","theme":{"name":"tokyonight","mode":"dark"}}'
@@ -61,7 +62,8 @@ function Run($argList) {
   $script:Log += $out
   if (-not $done) { throw "Applier still running after 3 minutes, stopped it. Last output:`n$out" }
   if ($env:OMARCHY_TEST_VERBOSE) { Write-Host $out }
-  if ($out -match 'WARNING|failed') { throw "Applier reported a problem:`n$out" }
+  # PS 5.1's Start-Process leaves ExitCode null, so pwsh checks it and 5.1 relies on the output scan
+  if (($null -ne $p.ExitCode -and $p.ExitCode -ne 0) -or $out -match 'WARNING|failed') { throw "Applier reported a problem:`n$out" }
 }
 
 $saved = @{ APPDATA = $env:APPDATA; LOCALAPPDATA = $env:LOCALAPPDATA; USERPROFILE = $env:USERPROFILE; OMARCHY_BASELINE = $env:OMARCHY_BASELINE; OMARCHY_TEST = $env:OMARCHY_TEST }
@@ -78,6 +80,20 @@ try {
   $original = Snapshot
 
   Run @('-Theme', $Theme)
+  if ($script:Log -notmatch 'Discord Phoenix') { $fail += 'Phoenix was missed alongside Vencord' }
+  $ide = "$Sandbox\AppData\JetBrains\IntelliJIdea2024"
+  $schemePath = "$ide\colors\Omarchy.icls"
+  if (-not (Test-Path $schemePath)) { $fail += 'missing JetBrains editor palette' }
+  else {
+    $xml = [xml](Get-Content $schemePath -Raw)
+    $bg = $xml.SelectSingleNode("//option[@name='TEXT']/value/option[@name='BACKGROUND']").value
+    if ($Theme -eq 'nord' -and $bg -ne '2e3440') { $fail += 'incorrect Nord editor background' }
+    if ((Get-Content "$ide\options\colors.scheme.xml" -Raw) -notmatch 'global_color_scheme name="Omarchy"') { $fail += 'JetBrains palette not selected' }
+  }
+  $scheme = Get-Content "$Sandbox\LocalAppData\nvim\colors\omarchy.vim" -Raw
+  if ($scheme -match '\{\{' -or $scheme.LastIndexOf('let g:colors_name') -lt $scheme.IndexOf('hi clear')) { $fail += 'vanilla colorscheme is incomplete or cleared its name' }
+  $base = Get-Content "$Sandbox\baseline.json" -Raw | ConvertFrom-Json
+  if ($base.dwmValues.PSPath -or $base.personalizeValues.PSProvider) { $fail += 'registry provider metadata leaked into the baseline' }
   $applied = Snapshot; if ($env:OMARCHY_TEST_VERBOSE) { Get-Changed $original $applied }
   if (-not (Get-Changed $original $applied)) { $fail += "apply changed nothing ($($original.Count) files before, $($applied.Count) after)" }
   Run @('-Theme', $Theme)
@@ -86,6 +102,7 @@ try {
 
   Run @('-Theme', $Other)
   Run @('-Restore')
+  if (Test-Path $schemePath) { $fail += 'JetBrains generated scheme left behind' }
   $after = Snapshot
   $changed = @($original.Keys | Where-Object { $after[$_] -ne $original[$_] })
   if ($changed) { $fail += "restore did not give back: $($changed -join ', ')" }

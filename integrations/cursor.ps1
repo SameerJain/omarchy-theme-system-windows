@@ -9,7 +9,7 @@ try {
         Set-JsoncTheme $curPath $O.cursorTheme
         Write-Host "  Cursor -> $(if ($O.cursorTheme) { $O.cursorTheme } else { 'default theme' })" -ForegroundColor Green
       } else { Write-Host "  Cursor theme was not in this baseline, left as is" -ForegroundColor DarkGray }
-    } elseif (Theme-ExtReady cursor) {
+    } else {
       # same install as VS Code, with the Open VSX fallback (some themes are VS Code-marketplace-only)
       $ext = $T.vscode.extension
       if ($ext -and -not (Test-EditorExt cursor $ext) -and -not $env:OMARCHY_TEST) {

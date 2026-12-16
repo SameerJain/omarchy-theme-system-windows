@@ -53,10 +53,10 @@
   },
   {
     "key": "discord",
-    "label": "Discord (Vencord/BetterDiscord)",
+    "label": "Discord / Phoenix",
     "file": "discord.ps1",
-    "detect": "(Test-Path \"$env:APPDATA\\Vencord\") -or (Test-Path \"$env:APPDATA\\vesktop\") -or (Test-Path \"$env:APPDATA\\Equicord\") -or (Test-Path \"$env:APPDATA\\BetterDiscord\")",
-    "note": "Uses Vencord's ClientTheme (Discord's own Nitro themes are account-only). Discord restarts once on the first apply, then updates live."
+    "detect": "(Test-Path \"$env:LOCALAPPDATA\\Discord-PhoenixData\") -or (Test-Path \"$env:APPDATA\\Vencord\") -or (Test-Path \"$env:APPDATA\\vesktop\") -or (Test-Path \"$env:APPDATA\\Equicord\") -or (Test-Path \"$env:APPDATA\\BetterDiscord\")",
+    "note": "Phoenix follows Windows with Appearance > Same as Device Theme. Vencord and BetterDiscord use the full palette."
   },
   {
     "key": "zen",
@@ -126,8 +126,8 @@
     "key": "nvim",
     "label": "Neovim",
     "file": "nvim.ps1",
-    "detect": "Test-Path \"$env:LOCALAPPDATA\\nvim\\lua\\plugins\"",
-    "note": "LazyVim config"
+    "detect": "Test-Path \"$env:LOCALAPPDATA\\nvim\"",
+    "note": "LazyVim or vanilla Neovim (:colorscheme omarchy)"
   },
   {
     "key": "extras",
@@ -160,7 +160,7 @@
     "label": "JetBrains IDEs",
     "file": "jetbrains.ps1",
     "detect": "Test-Path \"$env:APPDATA\\JetBrains\"",
-    "note": "Light/dark scheme only"
+    "note": "Editor colors and syntax. Reopen the IDE to load the scheme."
   },
   {
     "key": "office",
@@ -185,8 +185,8 @@
     "key": "omarchywm",
     "label": "Tiling WM + bar",
     "file": "omarchywm.ps1",
-    "detect": "Test-Path \"$env:USERPROFILE\\.glzr\\zebar\\omarchy\"",
-    "note": "Needs vendor\\omarchy-wm installed"
+    "detect": "(Test-Path \"$env:USERPROFILE\\.glzr\\zebar\\omarchy\") -or (Test-Path \"$env:USERPROFILE\\.glzr\\glazewm\\config.yaml\")",
+    "note": "Zebar bar and popups, plus GlazeWM window borders"
   },
   {
     "key": "rainmeter",

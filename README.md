@@ -82,8 +82,13 @@ powershell -ExecutionPolicy Bypass -File "$HOME\omarchy-theme-system-windows\scr
 - **VS Code** — `workbench.colorTheme` set to Omarchy's own choice per theme
   (name + extension from the theme's `vscode.json`). Extensions auto-install on
   apply. Only the theme line changes, so comments and your own
-  `colorCustomizations` stay as they are.
-- **Cursor** — same theme-name treatment as VS Code (it shares the settings format).
+  `colorCustomizations` stay as they are. The six themes with no upstream editor
+  theme (anduril-bluechip, jade-horse, last-horizon, lupine, solitude, starship)
+  get a generated local palette extension (`omarchy-local.palette-themes`),
+  built offline from the palette by `scripts\Build-EditorThemes.ps1`.
+- **Cursor** — same theme-name treatment as VS Code (it shares the settings format),
+  including the generated palette extension and the copy-from-VS-Code fallback
+  for marketplace-only themes.
 - **Windows** — dark/light mode, accent color, desktop wallpaper (Omarchy's own
   art from `themes\<theme>\backgrounds\`, first file by name). Wallpaper is set
   to **Fit** (`WallpaperStyle 6`) so the image is never zoomed/cropped to fill
@@ -125,7 +130,10 @@ powershell -ExecutionPolicy Bypass -File "$HOME\omarchy-theme-system-windows\scr
   so search and message highlights match the theme. The first apply restarts Discord
   once to switch these on (Discord rewrites its settings from memory); after
   that the theme file is just rewritten and Discord updates live. With neither installed it stages the CSS and links the
-  Vencord and BetterDiscord downloads.
+  Vencord and BetterDiscord downloads. **Discord Phoenix** has no local theme
+  file to write, so it follows Windows light/dark instead (Appearance >
+  Same as Device Theme, set once); its own colors stay in Discord and the
+  picker never closes it.
 - **Spotify** — with [Spicetify](https://spicetify.app) installed, an `Omarchy`
   color scheme is generated and applied (`spicetify apply`). Without it Spotify
   is skipped; Spotify has no color setting of its own.
@@ -155,16 +163,24 @@ powershell -ExecutionPolicy Bypass -File "$HOME\omarchy-theme-system-windows\scr
   (`~/.claude/themes/omarchy.json`, `theme: custom:omarchy`); running sessions
   hot-reload it when the file changes.
 - **JetBrains IDEs** (CLion/GoLand/IntelliJ/PyCharm/RustRover/WebStorm) —
-  editor scheme flips light/dark only (`Default`/`Darcula`); full palette match
-  needs a theme plugin from the JetBrains marketplace installed by hand.
-  The baseline records each IDE's scheme, so restore puts your own back.
+  a generated `Omarchy.icls` editor scheme (background, text, caret, selection,
+  gutter and syntax accents from the palette, on the `Default`/`Darcula` parent
+  for everything else) is written per IDE and selected; reopen the IDE to load
+  it. IDE chrome and plugins are untouched, and an `Omarchy.icls` you wrote
+  yourself is left alone. The baseline records each IDE's scheme, so restore
+  puts your own back and removes the generated scheme.
 - **Rainmeter** — `Omarchy` skin (clock + date + accent bar); `Omarchy.ini` is
   rewritten with the theme colors on each apply.
 - **Lively Wallpaper** — installed (`winget`, free/open-source) for animated
   wallpapers; static Omarchy art remains the default.
 - **Tiling desktop** (GlazeWM + Zebar top bar, from
   [partham20/omarchy-windows](https://github.com/partham20/omarchy-windows)) —
-  the bar and the window borders follow the theme. Tick **Tiling WM + bar**.
+  the bar (`styles.css` + `popup.css` variables and hover tint), popups, and
+  both GlazeWM border colors (focused/other) follow every theme. It recolors
+  the installed files under `~/.glzr` in place, so it works from the release
+  ZIP with no `vendor\omarchy-wm` checkout; the pre-Omarchy copies are saved
+  under `~/.glzr\omarchy-originals` and restore puts them back. Tick
+  **Tiling WM + bar**.
 - **glow / lazydocker** — follow the terminal palette already; nothing to set.
 
 ## Honest limits (Windows, not Linux)
@@ -213,10 +229,13 @@ omarchy-theme-system-windows/
   templates/     Omarchy's app templates (Obsidian, btop, Chromium)
   integrations/  one <app>.ps1 per app; apps.json lists labels, detection, order
   scripts/       Set-OmarchyTheme.ps1 (-Theme/-RestartApps/-Apps/-Restore/-Wallpaper/-Preinstall),
-                 Install-OmarchyTheme.ps1, Update-OmarchyThemePicker.ps1
+                 Install-OmarchyTheme.ps1, Update-OmarchyThemePicker.ps1,
+                 Build-EditorThemes.ps1 (offline VSIX for themes without an
+                 upstream editor theme), Build-Msix.ps1 (full-trust MSIX packager)
   picker/        OmarchyPicker.ps1
   icons/         generated folder/recycle/this-pc icons per theme
-  tests/         Test-Parse, Test-Themes (colors + contrast), Test-ApplyRestore
+  tests/         Test-Parse, Test-Themes (colors + contrast), Test-Desktop
+                 (Zebar/GlazeWM colors for all themes + restore), Test-ApplyRestore
                  (sandboxed apply twice, then restore must return the originals)
   factory/       local-only restore baseline (not committed)
   vendor/        optional tiling WM dependency instructions

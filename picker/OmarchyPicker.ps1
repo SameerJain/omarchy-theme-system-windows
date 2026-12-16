@@ -3,7 +3,7 @@
 # per-app toggles with install detection, theme install from URL,
 # terminal/editor/browser preview, apply log.
 param([switch]$SmokeTest)
-Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase
+Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase, System.Windows.Forms
 # PS 5.1 reads files without a byte-order mark as ANSI, which garbles names like Rosé Pine
 $PSDefaultParameterValues['Get-Content:Encoding'] = 'UTF8'
 
@@ -364,7 +364,13 @@ function Show-Theme($t) {
     [void]$WallBox.Items.Add($label)
     $script:WallPaths += $p
   }
-  # themes without Omarchy art default to keeping the current wallpaper
+  if ([Windows.Forms.Screen]::AllScreens.Count -gt 1 -and $script:WallPaths.Count -gt 2 -and $script:WallPaths[2] -like "$ThemesDir\*") {
+    [void]$WallBox.Items.Add("Automatic (one per display)")
+    $script:WallPaths += ''
+    $WallBox.SelectedIndex = $script:WallPaths.Count - 1
+    Show-WallPreview $script:WallPaths[1]
+    return
+  }
   if ($script:WallPaths.Count -gt 1 -and $script:WallPaths[1] -like "$Root\*") { $WallBox.SelectedIndex = 1 } else { $WallBox.SelectedIndex = 0 }
   Show-WallPreview $script:WallPaths[$WallBox.SelectedIndex]
 }
@@ -450,7 +456,7 @@ function Selected-WallpaperArg {
 function Apply-Theme($t, [switch]$Restart) {
   try {
     New-Item (Split-Path $PrefsPath) -ItemType Directory -Force | Out-Null
-    @{ theme = $(if ($t) { $t.name } else { '' }); apps = @(Selected-Apps) } | ConvertTo-Json | Set-Content $PrefsPath -Encoding UTF8
+    @{ theme = [string]$t.name; apps = @(Selected-Apps) } | ConvertTo-Json | Set-Content $PrefsPath -Encoding UTF8
   } catch {}
   if (-not $t) {
     if (-not (Test-Path $BaselinePath)) { $Status.Text = "Nothing to restore yet: the first apply on this PC records your current look."; return }
@@ -464,7 +470,11 @@ function Apply-Theme($t, [switch]$Restart) {
 }
 
 $ThemeList.Add_SelectionChanged({ Show-Theme (Get-SelectedTheme) })
-$WallBox.Add_SelectionChanged({ Show-WallPreview $script:WallPaths[$WallBox.SelectedIndex] })
+$WallBox.Add_SelectionChanged({
+  $path = $script:WallPaths[$WallBox.SelectedIndex]
+  if ($path -eq '') { $path = $script:WallPaths[1] }
+  Show-WallPreview $path
+})
 $BtnApply.Add_Click({ Apply-Theme (Get-SelectedTheme) })
 $BtnRestart.Add_Click({ Apply-Theme (Get-SelectedTheme) -Restart })
 # the updater runs hidden and leaves one result line; the picker stays open and says what happened

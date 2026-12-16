@@ -23,6 +23,8 @@ jobs:
         run: ./tests/Test-Parse.ps1
       - name: Themes
         run: ./tests/Test-Themes.ps1
+      - name: Desktop colors and restore
+        run: ./tests/Test-Desktop.ps1
       - name: Apply and restore in a sandbox
         run: ./tests/Test-ApplyRestore.ps1
       - name: Picker smoke test

@@ -10,6 +10,11 @@ try {
   $vencord = @("$env:APPDATA\Vencord", "$env:APPDATA\vesktop", "$env:APPDATA\Equicord") | Where-Object { Test-Path $_ }
   $bd = "$env:APPDATA\BetterDiscord"
   $hasBd = Test-Path $bd
+  $phoenix = Test-Path "$env:LOCALAPPDATA\Discord-PhoenixData"
+  if ($phoenix) {
+    Write-Host '  Discord Phoenix -> follows Windows light/dark with Appearance > Same as Device Theme. Custom colors stay in Discord.'
+    if (-not $vencord -and -not $hasBd) { return }
+  }
   # same HSL math as ClientTheme's hexToHSL
   $rgb = @(0, 2, 4 | ForEach-Object { [Convert]::ToInt32($T.background.Substring(1 + $_, 2), 16) / 255 })
   $max = ($rgb | Measure-Object -Maximum).Maximum; $min = ($rgb | Measure-Object -Minimum).Minimum; $delta = $max - $min
@@ -45,12 +50,13 @@ try {
   $script:discordReopen = $null
   function Close-Discord {
     if ($null -ne $script:discordReopen -or $env:OMARCHY_TEST) { return }
-    $procs = @(Get-Process Discord, DiscordPTB, DiscordCanary, Vesktop, Equibop -ErrorAction SilentlyContinue)
+    $procs = @(Get-Process Discord, DiscordPTB, DiscordCanary, Vesktop, Equibop -ErrorAction SilentlyContinue |
+      Where-Object { $_.Path -and $_.Path -notlike '*\phoenix-*\*' })
     $script:discordReopen = @($procs | ForEach-Object { try { $_.Path } catch {} } | Where-Object { $_ } | Select-Object -Unique)
     if ($procs) {
       Write-Host "  Closing Discord once to switch on the Omarchy theme" -ForegroundColor DarkGray
       $procs | Stop-Process -Force -ErrorAction SilentlyContinue
-      for ($i = 0; $i -lt 20 -and (Get-Process Discord, DiscordPTB, DiscordCanary, Vesktop, Equibop -ErrorAction SilentlyContinue); $i++) { Start-Sleep -Milliseconds 250 }
+      $procs | Wait-Process -Timeout 5 -ErrorAction SilentlyContinue
     }
   }
   function Save-Json($path, $obj, $before) {
@@ -117,6 +123,6 @@ try {
     [IO.File]::WriteAllText((Join-Path (Convert-Path $stage) 'omarchy.css'), $css, $utf8)
     Write-Host "  Discord: install Vencord (https://vencord.dev/download) or BetterDiscord (https://betterdiscord.app) and re-apply; the theme is staged in $stage" -ForegroundColor Yellow
     # only when Discord was ticked on purpose, so a plain -Apps all run doesn't pop a window
-    if ($AppSet -contains 'discord') { Start-Process explorer.exe $stage }
+    if ($AppSet -contains 'discord' -and -not $env:OMARCHY_TEST) { Start-Process explorer.exe $stage }
   }
 } catch { Write-Warning "Discord failed: $_" }

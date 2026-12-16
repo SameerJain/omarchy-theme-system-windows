@@ -73,7 +73,8 @@ static class App
                 var latest = JsonNode.Parse(json)?["tag_name"]?.GetValue<string>()?.TrimStart('v');
                 if (string.IsNullOrEmpty(latest)) return;
                 var current = File.Exists(Path.Combine(Root, "VERSION")) ? File.ReadAllText(Path.Combine(Root, "VERSION")).Trim().TrimStart('v') : "";
-                if (current != latest) ui?.Post(_ => tray?.ShowBalloonTip(4000, "Omarchy", $"Version {latest} is available. Open the picker and press Update.", ToolTipIcon.Info), null);
+                if (Version.TryParse(latest, out var next) && Version.TryParse(current, out var installed) && next > installed)
+                    ui?.Post(_ => tray?.ShowBalloonTip(4000, "Omarchy", $"Version {latest} is available. Open the picker and press Update.", ToolTipIcon.Info), null);
             }
             catch { }
         });
@@ -130,7 +131,13 @@ static class App
     static string Title(string name) =>
         string.Join(' ', name.Split('-').Select(w => w.Length > 0 ? char.ToUpper(w[0]) + w[1..] : w));
 
-    static string? CurrentTheme() => Prefs(PickerPrefs)?["theme"]?.GetValue<string>();
+    static string? CurrentTheme()
+    {
+        var theme = Prefs(PickerPrefs)?["theme"];
+        // Some PowerShell saves wrapped the single selection in a JSON array.
+        if (theme is JsonArray { Count: 1 } list) theme = list[0];
+        return theme is JsonValue value && value.TryGetValue<string>(out var name) ? name : null;
+    }
 
     static bool DailyOn() => Prefs(AppPrefs)?["changeDaily"]?.GetValue<bool>() == true;
 

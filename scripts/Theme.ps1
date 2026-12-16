@@ -33,6 +33,9 @@ function Import-OmarchyTheme($dir) {
   $t = [pscustomobject]$t
   $over = Join-Path $dir 'windows.json'
   if (Test-Path $over) { Merge-Object $t (Get-Content $over -Raw | ConvertFrom-Json) }
+  if (-not $t.vscode.colorTheme -and -not $t.vscode.extension) {
+    $t.vscode = [ordered]@{ extension = 'omarchy-local.palette-themes'; colorTheme = "Omarchy $($t.displayName)" }
+  }
   if ($t.windowsTerminal.schemeName -eq "Omarchy $display" -and $t.displayName -ne $display) { $t.windowsTerminal.schemeName = "Omarchy $($t.displayName)" }
   return $t
 }

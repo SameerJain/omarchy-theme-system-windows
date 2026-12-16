@@ -2,10 +2,10 @@
 if exists('g:colors_name') | unlet g:colors_name | endif
 set background={{ theme_type }}
 set termguicolors
-let g:colors_name = 'omarchy'
 
 hi clear
 if exists('syntax_on') | syntax reset | endif
+let g:colors_name = 'omarchy'
 
 hi Normal        guifg={{ foreground }} guibg={{ background }} ctermfg=15 ctermbg=0
 hi NormalNC      guifg={{ foreground }} guibg={{ background }}
