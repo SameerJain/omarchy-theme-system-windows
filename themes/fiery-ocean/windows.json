@@ -1,0 +1,10 @@
+{
+  "section": "non-omarchy",
+  "source": "https://github.com/bjarneo/omarchy-fiery-ocean-theme",
+  "backgroundDark": "#001a26",
+  "foregroundBright": "#ffffff",
+  "extra": {
+    "orange": "#f16e2c",
+    "border": "#59696a"
+  }
+}

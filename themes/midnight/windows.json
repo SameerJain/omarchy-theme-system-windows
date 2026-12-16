@@ -1,0 +1,10 @@
+{
+  "section": "non-omarchy",
+  "source": "https://github.com/JaxonWright/omarchy-midnight-theme",
+  "backgroundDark": "#0d0d0d",
+  "foregroundBright": "#ffffff",
+  "extra": {
+    "orange": "#c8c8c8",
+    "border": "#5c5c5c"
+  }
+}

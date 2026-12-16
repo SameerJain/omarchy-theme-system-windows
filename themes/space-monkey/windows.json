@@ -1,0 +1,10 @@
+{
+  "section": "non-omarchy",
+  "source": "https://github.com/TyRichards/omarchy-space-monkey-theme",
+  "backgroundDark": "#160b00",
+  "foregroundBright": "#f1e5e7",
+  "extra": {
+    "orange": "#df782d",
+    "border": "#948a8b"
+  }
+}

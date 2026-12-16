@@ -1,0 +1,10 @@
+{
+  "section": "non-omarchy",
+  "source": "https://github.com/bjarneo/omarchy-sakura-theme",
+  "backgroundDark": "#060204",
+  "foregroundBright": "#ffffff",
+  "extra": {
+    "orange": "#ff8e7c",
+    "border": "#7a5c66"
+  }
+}

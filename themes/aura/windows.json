@@ -1,0 +1,10 @@
+{
+  "section": "non-omarchy",
+  "source": "https://github.com/bjarneo/omarchy-aura-theme",
+  "backgroundDark": "#1e2029",
+  "foregroundBright": "#ffffff",
+  "extra": {
+    "orange": "#ffb86c",
+    "border": "#8be9fd"
+  }
+}

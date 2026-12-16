@@ -1,0 +1,10 @@
+{
+  "section": "non-omarchy",
+  "source": "https://github.com/bjarneo/omarchy-ash-theme",
+  "backgroundDark": "#0d0d0d",
+  "foregroundBright": "#fafafa",
+  "extra": {
+    "orange": "#949494",
+    "border": "#5a5a5a"
+  }
+}

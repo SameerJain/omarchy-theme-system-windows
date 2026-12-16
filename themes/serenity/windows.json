@@ -1,0 +1,10 @@
+{
+  "section": "non-omarchy",
+  "source": "https://github.com/bjarneo/omarchy-serenity-theme",
+  "backgroundDark": "#1f2931",
+  "foregroundBright": "#fefdfb",
+  "extra": {
+    "orange": "#e8b48e",
+    "border": "#6b706f"
+  }
+}

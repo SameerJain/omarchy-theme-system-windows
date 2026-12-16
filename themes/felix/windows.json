@@ -1,0 +1,9 @@
+{
+  "section": "non-omarchy",
+  "source": "https://github.com/TyRichards/omarchy-felix-theme",
+  "backgroundDark": "#0c0e10",
+  "foregroundBright": "#a5aeb4",
+  "extra": {
+    "border": "#4b4e55"
+  }
+}

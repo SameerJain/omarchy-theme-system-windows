@@ -1,0 +1,10 @@
+{
+  "section": "non-omarchy",
+  "source": "https://github.com/bjarneo/omarchy-firesky-theme",
+  "backgroundDark": "#0a0a0a",
+  "foregroundBright": "#f4f2ef",
+  "extra": {
+    "orange": "#e6622d",
+    "border": "#585553"
+  }
+}

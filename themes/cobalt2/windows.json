@@ -1,0 +1,10 @@
+{
+  "section": "non-omarchy",
+  "source": "https://github.com/hoblin/omarchy-cobalt2-theme",
+  "backgroundDark": "#0e1d2a",
+  "foregroundBright": "#ffffff",
+  "extra": {
+    "orange": "#ff9d00",
+    "border": "#ffc600"
+  }
+}

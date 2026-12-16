@@ -1,0 +1,10 @@
+{
+  "section": "non-omarchy",
+  "source": "https://github.com/bjarneo/omarchy-monokai-theme",
+  "backgroundDark": "#080e18",
+  "foregroundBright": "#ffffff",
+  "extra": {
+    "orange": "#f28b66",
+    "border": "#555c65"
+  }
+}

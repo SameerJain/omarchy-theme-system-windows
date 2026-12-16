@@ -1,0 +1,10 @@
+{
+  "section": "non-omarchy",
+  "source": "https://github.com/catlee/omarchy-dracula-theme",
+  "backgroundDark": "#21222c",
+  "foregroundBright": "#ffffff",
+  "extra": {
+    "orange": "#ffb86c",
+    "border": "#6272a4"
+  }
+}

@@ -36,7 +36,7 @@ foreach ($a in $AppDefs) { try { $a.Found = [bool](& $a.Test) } catch { $a.Found
 [xml]$xaml = @"
 <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="Omarchy Theme System for Windows" Width="920" Height="680"
+        Title="Omarchy Theme System for Windows" Width="920" Height="760"
         Background="#1a1b26" Foreground="#c0caf5" WindowStartupLocation="CenterScreen">
   <Window.Resources><SolidColorBrush x:Key="Accent" Color="#7aa2f7"/></Window.Resources>
   <Grid Margin="16">
@@ -51,8 +51,9 @@ foreach ($a in $AppDefs) { try { $a.Found = [bool](& $a.Test) } catch { $a.Found
       <TextBox x:Name="Search" Margin="0,8,0,0" Height="30" FontSize="14" VerticalContentAlignment="Center" Background="#16161e" Foreground="#c0caf5" BorderBrush="#292e42"/>
     </StackPanel>
     <Grid Grid.Row="1">
-      <Grid.RowDefinitions><RowDefinition Height="168"/><RowDefinition Height="*"/></Grid.RowDefinitions>
-      <ListBox x:Name="ThemeList" Grid.Row="0" Height="160" VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.ScrollUnit="Pixel" Background="#16161e" Foreground="#c0caf5" BorderBrush="#292e42" FontSize="14" ScrollViewer.HorizontalScrollBarVisibility="Auto" ScrollViewer.VerticalScrollBarVisibility="Disabled" HorizontalContentAlignment="Stretch">
+      <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="150"/><RowDefinition Height="Auto"/><RowDefinition Height="150"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+      <TextBlock Grid.Row="0" Text="Omarchy" FontSize="13" FontWeight="Bold" Foreground="#787c99" Margin="0,0,0,4"/>
+      <ListBox x:Name="ThemeList" Grid.Row="1" Height="148" VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.ScrollUnit="Pixel" Background="#16161e" Foreground="#c0caf5" BorderBrush="#292e42" FontSize="14" ScrollViewer.HorizontalScrollBarVisibility="Auto" ScrollViewer.VerticalScrollBarVisibility="Disabled" HorizontalContentAlignment="Stretch">
         <ListBox.ItemsPanel>
           <ItemsPanelTemplate><VirtualizingStackPanel Orientation="Horizontal"/></ItemsPanelTemplate>
         </ListBox.ItemsPanel>
@@ -77,7 +78,33 @@ foreach ($a in $AppDefs) { try { $a.Found = [bool](& $a.Test) } catch { $a.Found
           </Style>
         </ListBox.ItemContainerStyle>
       </ListBox>
-      <ScrollViewer Grid.Row="1" Margin="0,10,0,0" VerticalScrollBarVisibility="Auto">
+      <TextBlock Grid.Row="2" Text="Non-Omarchy" FontSize="13" FontWeight="Bold" Foreground="#787c99" Margin="0,10,0,4"/>
+      <ListBox x:Name="NonThemeList" Grid.Row="3" Height="148" VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.ScrollUnit="Pixel" Background="#16161e" Foreground="#c0caf5" BorderBrush="#292e42" FontSize="14" ScrollViewer.HorizontalScrollBarVisibility="Auto" ScrollViewer.VerticalScrollBarVisibility="Disabled" HorizontalContentAlignment="Stretch">
+        <ListBox.ItemsPanel>
+          <ItemsPanelTemplate><VirtualizingStackPanel Orientation="Horizontal"/></ItemsPanelTemplate>
+        </ListBox.ItemsPanel>
+        <ListBox.ItemTemplate>
+          <DataTemplate>
+            <Border Background="{Binding CardBg}" CornerRadius="8" Padding="12">
+              <StackPanel Width="150"><Image Source="{Binding Preview}" Height="58" Stretch="UniformToFill"/><TextBlock Text="{Binding Label}" Foreground="{Binding CardFg}" Margin="0,8,0,0" FontWeight="SemiBold" TextWrapping="Wrap"/></StackPanel>
+            </Border>
+          </DataTemplate>
+        </ListBox.ItemTemplate>
+        <ListBox.ItemContainerStyle>
+          <Style TargetType="ListBoxItem">
+            <Setter Property="Width" Value="180"/><Setter Property="Padding" Value="0"/>
+            <Setter Property="Template"><Setter.Value>
+              <ControlTemplate TargetType="ListBoxItem">
+                <Border x:Name="Ring" BorderThickness="2" BorderBrush="Transparent" CornerRadius="10" Margin="0,0,6,0"><ContentPresenter/></Border>
+                <ControlTemplate.Triggers>
+                  <Trigger Property="IsSelected" Value="True"><Setter TargetName="Ring" Property="BorderBrush" Value="{DynamicResource Accent}"/></Trigger>
+                </ControlTemplate.Triggers>
+              </ControlTemplate>
+            </Setter.Value></Setter>
+          </Style>
+        </ListBox.ItemContainerStyle>
+      </ListBox>
+      <ScrollViewer Grid.Row="4" Margin="0,10,0,0" VerticalScrollBarVisibility="Auto">
       <StackPanel Orientation="Vertical">
         <TextBlock x:Name="ThemeTitle" Text="Tokyo Night" FontSize="20" FontWeight="Bold"/>
         <TextBlock x:Name="ThemeSub" Text="" FontSize="11" Foreground="#787c99" Margin="0,0,0,10" TextWrapping="Wrap"/>
@@ -134,6 +161,7 @@ $reader = New-Object System.Xml.XmlNodeReader $xaml
 $win = [Windows.Markup.XamlReader]::Load($reader)
 
 $ThemeList = $win.FindName("ThemeList")
+$NonThemeList = $win.FindName("NonThemeList")
 $ThemeTitle = $win.FindName("ThemeTitle")
 $ThemeSub = $win.FindName("ThemeSub")
 $Swatches = $win.FindName("Swatches")
@@ -174,6 +202,10 @@ $ThemeUrl = $win.FindName("ThemeUrl")
 $BtnInstall = $win.FindName("BtnInstall")
 
 $Shown = @()
+$script:ShownNon = @()
+# whichever strip was last selected; Apply/Random follow this, not a fixed list
+$script:ActiveTheme = $null
+$script:HasActive = $false
 $NormalLabel = "<< Normal (pre-Omarchy look)"
 # cards show a 300px decode, not the full wallpaper. Decodes run a few at a time on the
 # UI thread after the window is up, so the window opens instantly instead of waiting
@@ -205,17 +237,17 @@ $ThumbTimer.Add_Tick({
     $job = $script:ThumbQueue[0]
     $script:ThumbQueue = @($script:ThumbQueue | Select-Object -Skip 1)
     $img = Get-Thumb $job.path
-    # Refresh-List may have rebuilt the list since this was queued; ignore stale jobs
-    if ($job.list -ne $ThemeList.Items -or $job.index -ge $ThemeList.Items.Count) { continue }
-    $old = $ThemeList.Items[$job.index]
-    $ThemeList.Items[$job.index] = [pscustomobject]@{ Label=$old.Label; Preview=$img; CardBg=$old.CardBg; CardFg=$old.CardFg }
+    # Refresh-List clears the queue, so only a job whose index no longer fits is stale
+    if ($job.index -ge $job.list.Items.Count) { continue }
+    $old = $job.list.Items[$job.index]
+    $job.list.Items[$job.index] = [pscustomobject]@{ Label=$old.Label; Preview=$img; CardBg=$old.CardBg; CardFg=$old.CardFg }
   }
   if ($script:ThumbQueue.Count -eq 0) { $ThumbTimer.Stop() }
 })
 
 function Refresh-List {
-  $ThemeList.Items.Clear()
-  $script:Shown = @()
+  $ThemeList.Items.Clear(); $NonThemeList.Items.Clear()
+  $script:Shown = @(); $script:ShownNon = @()
   $script:ThumbQueue = @()
   $q = $Search.Text.Trim()
   if (-not $q) {
@@ -225,11 +257,16 @@ function Refresh-List {
   }
   foreach ($t in $Themes) {
     if ($q -and "$($t.displayName) $($t.name)" -notlike "*$q*") { continue }
-    [void]$ThemeList.Items.Add([pscustomobject]@{ Label=$t.displayName; Preview=$null; CardBg=$t.background; CardFg=$t.foregroundBright })
-    $script:ThumbQueue += @{ list=$ThemeList.Items; index=$ThemeList.Items.Count - 1; path=(Get-PreviewPath $t) }
-    $script:Shown += $t
+    $list = if ($t.section -eq 'non-omarchy') { $NonThemeList } else { $ThemeList }
+    [void]$list.Items.Add([pscustomobject]@{ Label=$t.displayName; Preview=$null; CardBg=$t.background; CardFg=$t.foregroundBright })
+    $script:ThumbQueue += @{ list=$list; index=$list.Items.Count - 1; path=(Get-PreviewPath $t) }
+    if ($t.section -eq 'non-omarchy') { $script:ShownNon += $t } else { $script:Shown += $t }
   }
-  if ($ThemeList.Items.Count -gt 0) { $ThemeList.SelectedIndex = [Math]::Min($(if ($q) { 0 } else { 1 }), $ThemeList.Items.Count - 1) }
+  if ($q) {
+    if ($ThemeList.Items.Count) { $ThemeList.SelectedIndex = 0 }
+    elseif ($NonThemeList.Items.Count) { $NonThemeList.SelectedIndex = 0 }
+  } elseif ($ThemeList.Items.Count -gt 1) { $ThemeList.SelectedIndex = 1 }
+  elseif ($NonThemeList.Items.Count) { $NonThemeList.SelectedIndex = 0 }
   if ($script:ThumbQueue.Count) { $ThumbTimer.Start() }
 }
 
@@ -305,6 +342,7 @@ function Paint-Window($t) {
 }
 
 function Show-Theme($t) {
+  $script:ActiveTheme = $t; $script:HasActive = $true
   $WallBox.Items.Clear()
   $script:WallPaths = @()
   [void]$WallBox.Items.Add("Keep my wallpaper")
@@ -324,6 +362,7 @@ function Show-Theme($t) {
   }
   $ThemeTitle.Text = $t.displayName
   $ThemeSub.Text = "$($t.name)  |  $($t.source)"
+  if ($t.section -eq 'non-omarchy') { $ThemeSub.Text = "$($t.name)  |  Non-Omarchy  |  $($t.source)" }
   $BgVal.Text = $t.background
   $FgVal.Text = "$($t.foreground) / $($t.foregroundBright)"
   $AccentVal.Text = $t.accent
@@ -360,7 +399,7 @@ function Show-Theme($t) {
   # wallpapers for this theme: theme art first, then the user's own pictures
   foreach ($p in Get-Wallpapers $t) {
     $label = Split-Path $p -Leaf
-    if ($p -like "$ThemesDir\*") { $label = "[Omarchy] $label" }
+    if ($p -like "$ThemesDir\*") { $label = "[" + $(if ($t.section -eq 'non-omarchy') { 'Non-Omarchy' } else { 'Omarchy' }) + "] $label" }
     [void]$WallBox.Items.Add($label)
     $script:WallPaths += $p
   }
@@ -375,10 +414,16 @@ function Show-Theme($t) {
   Show-WallPreview $script:WallPaths[$WallBox.SelectedIndex]
 }
 
+function Get-SelectedFrom($list, $shown) {
+  $i = $list.SelectedIndex
+  # a clear during Refresh-List has no selection yet; keep showing the last theme
+  if ($i -lt 0 -or $i -ge $shown.Count) { return $script:ActiveTheme }
+  return $shown[$i]
+}
+
 function Get-SelectedTheme {
-  $i = $ThemeList.SelectedIndex
-  if ($i -lt 0 -or $i -ge $Shown.Count) { return $Shown | Where-Object { $_.name -eq "tokyo-night" } | Select-Object -First 1 }
-  return $Shown[$i]
+  if ($script:HasActive) { return $script:ActiveTheme }
+  return $Shown | Where-Object { $_.name -eq "tokyo-night" } | Select-Object -First 1
 }
 
 function Selected-Apps {
@@ -469,7 +514,8 @@ function Apply-Theme($t, [switch]$Restart) {
   Start-Applier $a "Applying $($t.displayName)..." "$($t.displayName) applied. Terminal: open a new tab. Zen and Firefox: restart to see it."
 }
 
-$ThemeList.Add_SelectionChanged({ Show-Theme (Get-SelectedTheme) })
+$ThemeList.Add_SelectionChanged({ Show-Theme (Get-SelectedFrom $ThemeList $script:Shown) })
+$NonThemeList.Add_SelectionChanged({ Show-Theme (Get-SelectedFrom $NonThemeList $script:ShownNon) })
 $WallBox.Add_SelectionChanged({
   $path = $script:WallPaths[$WallBox.SelectedIndex]
   if ($path -eq '') { $path = $script:WallPaths[1] }
@@ -521,30 +567,35 @@ $BtnInstall.Add_Click({
 })
 $BtnClose.Add_Click({ $win.Close() })
 $BtnRandom.Add_Click({
-  $pick = @($Shown | Where-Object { $_ -and $_ -ne (Get-SelectedTheme) }) | Get-Random
-  if ($pick) { $ThemeList.SelectedIndex = [array]::IndexOf($Shown, $pick); $ThemeList.ScrollIntoView($ThemeList.SelectedItem); Apply-Theme $pick }
+  $pick = @(($Shown + $ShownNon) | Where-Object { $_ -and $_ -ne (Get-SelectedTheme) }) | Get-Random
+  if ($pick) {
+    if ($pick.section -eq 'non-omarchy') { $NonThemeList.SelectedIndex = [array]::IndexOf($ShownNon, $pick); $NonThemeList.ScrollIntoView($NonThemeList.SelectedItem) }
+    else { $ThemeList.SelectedIndex = [array]::IndexOf($Shown, $pick); $ThemeList.ScrollIntoView($ThemeList.SelectedItem) }
+    Apply-Theme $pick
+  }
 })
 
 $Search.Add_TextChanged({ Refresh-List })
 # keys work while typing in the search box, like Omarchy's picker
 $win.Add_PreviewKeyDown({
   param($sender, $e)
-  # only from the search box or the theme strip, so the wallpaper list and app toggles keep their own keys
-  if (-not ($Search.IsKeyboardFocused -or $ThemeList.IsKeyboardFocusWithin)) { return }
-  $n = $ThemeList.Items.Count
+  # only from the search box or a theme strip, so the wallpaper list and app toggles keep their own keys
+  if (-not ($Search.IsKeyboardFocused -or $ThemeList.IsKeyboardFocusWithin -or $NonThemeList.IsKeyboardFocusWithin)) { return }
+  $list = if ($NonThemeList.IsKeyboardFocusWithin) { $NonThemeList } else { $ThemeList }
+  $n = $list.Items.Count
   switch ($e.Key) {
-    { $_ -in 'Right', 'Down' } { if ($n) { $ThemeList.SelectedIndex = ($ThemeList.SelectedIndex + 1) % $n; $ThemeList.ScrollIntoView($ThemeList.SelectedItem) }; $e.Handled = $true }
-    { $_ -in 'Left', 'Up' } { if ($n) { $ThemeList.SelectedIndex = ($ThemeList.SelectedIndex - 1 + $n) % $n; $ThemeList.ScrollIntoView($ThemeList.SelectedItem) }; $e.Handled = $true }
-    'Return' { if ($ThemeList.SelectedIndex -ge 0) { Apply-Theme (Get-SelectedTheme) }; $e.Handled = $true }
+    { $_ -in 'Right', 'Down' } { if ($n) { $list.SelectedIndex = ($list.SelectedIndex + 1) % $n; $list.ScrollIntoView($list.SelectedItem) }; $e.Handled = $true }
+    { $_ -in 'Left', 'Up' } { if ($n) { $list.SelectedIndex = ($list.SelectedIndex - 1 + $n) % $n; $list.ScrollIntoView($list.SelectedItem) }; $e.Handled = $true }
+    'Return' { if ($ThemeList.SelectedIndex -ge 0 -or $NonThemeList.SelectedIndex -ge 0) { Apply-Theme (Get-SelectedTheme) }; $e.Handled = $true }
     'Escape' { if ($Search.Text) { $Search.Text = '' } else { $win.Close() }; $e.Handled = $true }
   }
 })
 
 Refresh-List
 $want = if ($Prefs.theme) { $Prefs.theme } else { 'tokyo-night' }
-$idx = 1
-for ($i = 0; $i -lt $Shown.Count; $i++) { if ($Shown[$i].name -eq $want) { $idx = $i } }
-$ThemeList.SelectedIndex = $idx
+$found = $false
+for ($i = 0; $i -lt $Shown.Count; $i++) { if ($Shown[$i] -and $Shown[$i].name -eq $want) { $ThemeList.SelectedIndex = $i; $found = $true } }
+if (-not $found) { for ($i = 0; $i -lt $ShownNon.Count; $i++) { if ($ShownNon[$i].name -eq $want) { $NonThemeList.SelectedIndex = $i } } }
 if ($SmokeTest) {
   # CI check: the window must open, render the list and close on its own. Any
   # exception above exits non-zero; reaching here with 0 counts means it worked.
@@ -553,10 +604,11 @@ if ($SmokeTest) {
   $close.Add_Tick({ $win.Close() })
   $close.Start()
   [void]$win.ShowDialog()
-  if ($ThemeList.Items.Count -eq 0) { throw "Picker smoke test: no themes listed" }
+  $count = $ThemeList.Items.Count + $NonThemeList.Items.Count
+  if ($count -eq 0) { throw "Picker smoke test: no themes listed" }
   # PowerShell 5.1 does not reliably report a child's exit code, so the test checks this file.
-  [IO.File]::WriteAllText((Join-Path $env:TEMP 'omarchy-picker-smoke.txt'), "passed $($ThemeList.Items.Count)")
-  Write-Host "Picker smoke test passed ($($ThemeList.Items.Count) entries, window opened and closed)."
+  [IO.File]::WriteAllText((Join-Path $env:TEMP 'omarchy-picker-smoke.txt'), "passed $count")
+  Write-Host "Picker smoke test passed ($count entries, window opened and closed)."
   exit 0
 }
 # a hotkey launch can open behind the active window, so bring it to the front once drawn

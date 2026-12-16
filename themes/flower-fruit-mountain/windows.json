@@ -1,0 +1,10 @@
+{
+  "section": "non-omarchy",
+  "source": "https://github.com/monkeyking-hq/omarchy-flower-fruit-mountain-theme",
+  "backgroundDark": "#050308",
+  "foregroundBright": "#f8d28a",
+  "extra": {
+    "orange": "#f5a524",
+    "border": "#4a4842"
+  }
+}

@@ -1,0 +1,11 @@
+{
+  "section": "non-omarchy",
+  "source": "https://github.com/bjarneo/omarchy-nes-theme",
+  "displayName": "NES",
+  "backgroundDark": "#0b0b0b",
+  "foregroundBright": "#e7e7e4",
+  "extra": {
+    "orange": "#ba6e68",
+    "border": "#525351"
+  }
+}

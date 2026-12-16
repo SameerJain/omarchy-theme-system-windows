@@ -31,8 +31,10 @@ and themes, and publishes the zip as a GitHub Release.
 ![Omarchy Theme System for Windows picker](screenshots/picker.png)
 
 Coordinated Omarchy-style theming across the whole PC. One theme switch updates
-everything below. Palettes are Omarchy's own (`omacom/omarchy` quattro branch).
-**29 themes, 121 Omarchy wallpapers (highest-resolution copies kept), 87 icons.**
+everything below. The **Omarchy** strip is Omarchy's own palettes
+(`omacom/omarchy` quattro branch); the **Non-Omarchy** strip is fan-made
+themes (see Themes below).
+**88 themes (29 Omarchy + 59 Non-Omarchy), 180 wallpapers, 264 icons.**
 
 ## App and picker
 - Double-click `dist\OmarchyThemeSystem.exe`. It opens the picker and stays in
@@ -65,7 +67,8 @@ at the bottom and press **Install theme**. From the command line:
 ```powershell
 powershell -ExecutionPolicy Bypass -File scripts\Install-OmarchyTheme.ps1 -Url https://github.com/owner/omarchy-name-theme
 ```
-A theme's `neovim.lua` is a LazyVim plugin spec that Neovim runs, so only
+Installed themes land in the **Non-Omarchy** strip of the picker and tray
+menu. A theme's `neovim.lua` is a LazyVim plugin spec that Neovim runs, so only
 install themes you trust, as on Omarchy itself.
 Direct (no GUI):
 ```powershell
@@ -204,7 +207,9 @@ build, so it isn't covered (use WezTerm or Alacritty).
 on a machine records the current Windows, editor, launcher, console, and icon
 settings there, before changing anything, and `-Restore` puts those back.
 
-## Themes (29)
+## Themes
+
+### Omarchy (29)
 anduril-bluechip, bluedotrb, catppuccin, catppuccin-latte, dotrb, ethereal,
 everforest, flexoki-dark, flexoki-light, gruvbox, hackerman, jade-horse,
 kanagawa, last-horizon, lumon, lupine, matte-black, miasma, nord, osaka-jade,
@@ -216,6 +221,32 @@ flexoki-dark and void are community Omarchy themes (from
 [awesome-omarchy](https://github.com/Wheel-Smith/awesome-omarchy)) vendored
 with the same folder format and highest-resolution wallpapers available.
 
+### Non-Omarchy (59)
+aetheria, agentuity, akane, ash, aura, ayu-dark, ayu-light, ayu-mirage,
+batou, blackgold, blackmoney, blackturq, city-783, cobalt2, coppernight,
+crimson-gold, dracula, elysian, event-horizon, evergarden, felix,
+fiery-ocean, fire-and-shadow, fireside, firesky, flower-fruit-mountain,
+forest-night, frost, futurism, giants, gold-rush, green-garden, harbor,
+harbordark, hermarchy, hollow-knight, ibm, inkypinky, kimiko, liftoff,
+matrix, mechanoonna, midnight, monokai, moodpeak, nes, one-dark-pro, pina,
+pulsar, purplewave, sakura, serenity, snow, solarized, solarized-light,
+space-monkey, synthwave-84, vhs80, zonda-zoom.
+
+Fan-made Omarchy-format themes vendored from their authors' GitHub repos
+(each folder's `windows.json` `source` credits the repo; most came via
+[awesome-omarchy](https://github.com/Wheel-Smith/awesome-omarchy) and
+[aorumbayev/awesome-omarchy](https://github.com/aorumbayev/awesome-omarchy)).
+Where a repo used the newer named palette keys (`red =`, `bright_red =`, …)
+or an `alacritty.toml`, the palette was converted to canonical
+`color0`–`color15` form; each theme ships its author's first wallpaper
+resized to 2560px JPEG to keep the release zip sane. Their `btop.theme` and
+`chromium.theme` are kept where provided; `neovim.lua` is deliberately not
+bundled (it is executable LazyVim spec — vanilla Neovim gets the
+palette-generated colorscheme and LazyVim keeps yours), and editor mappings
+with no working marketplace extension use the generated local palette theme.
+Use the install box above to add any other fan theme; it lands in this
+section.
+
 ## Backups
 Every touched file keeps a `.bak-omarchy` copy beside it. Delete them when happy.
 
@@ -225,7 +256,8 @@ omarchy-theme-system-windows/
   themes/        one Omarchy theme folder per theme:
                  colors.toml, backgrounds/, optional light.mode, vscode.json,
                  btop.theme, neovim.lua, chromium.theme, preview.png, and
-                 windows.json (Windows-only extras such as backgroundDark)
+                 windows.json (Windows-only extras: backgroundDark, display
+                 name, section — omarchy or non-omarchy)
   templates/     Omarchy's app templates (Obsidian, btop, Chromium)
   integrations/  one <app>.ps1 per app; apps.json lists labels, detection, order
   scripts/       Set-OmarchyTheme.ps1 (-Theme/-RestartApps/-Apps/-Restore/-Wallpaper/-Preinstall),

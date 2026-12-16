@@ -1,0 +1,10 @@
+{
+  "section": "non-omarchy",
+  "source": "https://github.com/sc0ttman/omarchy-one-dark-pro",
+  "backgroundDark": "#21252b",
+  "foregroundBright": "#c8ccd4",
+  "extra": {
+    "orange": "#d19a66",
+    "border": "#5c6370"
+  }
+}

@@ -1,0 +1,10 @@
+{
+  "section": "non-omarchy",
+  "source": "https://github.com/bjarneo/omarchy-futurism-theme",
+  "backgroundDark": "#080f1e",
+  "foregroundBright": "#ffffff",
+  "extra": {
+    "orange": "#ff7ab8",
+    "border": "#53627a"
+  }
+}

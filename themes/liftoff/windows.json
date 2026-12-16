@@ -1,0 +1,10 @@
+{
+  "section": "non-omarchy",
+  "source": "https://github.com/tcballard/omarchy-theme-liftoff",
+  "backgroundDark": "#10171e",
+  "foregroundBright": "#fff7eb",
+  "extra": {
+    "orange": "#f3b77b",
+    "border": "#88979f"
+  }
+}

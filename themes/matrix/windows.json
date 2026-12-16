@@ -1,0 +1,10 @@
+{
+  "section": "non-omarchy",
+  "source": "https://github.com/bjarneo/omarchy-matrix-theme",
+  "backgroundDark": "#060104",
+  "foregroundBright": "#dcffdb",
+  "extra": {
+    "orange": "#0de13b",
+    "border": "#247d25"
+  }
+}

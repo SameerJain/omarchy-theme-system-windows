@@ -1,0 +1,10 @@
+{
+  "section": "non-omarchy",
+  "source": "https://github.com/bjarneo/omarchy-frost-theme",
+  "backgroundDark": "#070b14",
+  "foregroundBright": "#efeff1",
+  "extra": {
+    "orange": "#92a3b2",
+    "border": "#51545e"
+  }
+}

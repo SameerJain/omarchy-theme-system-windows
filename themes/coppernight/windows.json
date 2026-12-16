@@ -1,0 +1,10 @@
+{
+  "section": "non-omarchy",
+  "source": "https://github.com/hembramnishant50-glitch/omarchy-coppernight-theme",
+  "backgroundDark": "#0b0b12",
+  "foregroundBright": "#cad3f5",
+  "extra": {
+    "orange": "#fab387",
+    "border": "#5b6078"
+  }
+}

@@ -1,0 +1,10 @@
+{
+  "section": "non-omarchy",
+  "source": "https://github.com/bjarneo/omarchy-hollow-knight-theme",
+  "backgroundDark": "#00232c",
+  "foregroundBright": "#fefdf7",
+  "extra": {
+    "orange": "#e89a5e",
+    "border": "#587069"
+  }
+}

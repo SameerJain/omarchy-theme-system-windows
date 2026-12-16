@@ -1,0 +1,10 @@
+{
+  "section": "non-omarchy",
+  "source": "https://github.com/bjarneo/omarchy-pina-theme",
+  "backgroundDark": "#121513",
+  "foregroundBright": "#eeeeee",
+  "extra": {
+    "orange": "#aec282",
+    "border": "#595b5a"
+  }
+}

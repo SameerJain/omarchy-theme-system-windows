@@ -1,6 +1,8 @@
 # Loads an Omarchy theme folder: colors.toml (required), backgrounds\, and optional
 # light.mode, vscode.json, btop.theme, neovim.lua, chromium.theme, preview.png.
 # windows.json holds only what Omarchy themes don't define (curated extras, display name).
+# "section" there splits the picker/tray into Omarchy (upstream + bundled community) and
+# Non-Omarchy (fan themes vendored or installed by URL); absent means Omarchy.
 function Import-OmarchyTheme($dir) {
   $c = @{}
   foreach ($line in [IO.File]::ReadAllLines((Join-Path $dir 'colors.toml'))) {
@@ -13,7 +15,7 @@ function Import-OmarchyTheme($dir) {
   $dark = '#' + ((0, 2, 4 | ForEach-Object { '{0:x2}' -f [int]([Convert]::ToInt32($h.Substring($_, 2), 16) * 0.75) }) -join '')
   $display = (Get-Culture).TextInfo.ToTitleCase(($name -replace '-', ' '))
   $t = [ordered]@{
-    name = $name; displayName = $display; source = "themes\$name"
+    name = $name; displayName = $display; source = "themes\$name"; section = "omarchy"
     background = $bg; backgroundDark = $dark; foreground = $c.foreground; foregroundBright = $c.foreground
     accent = $c.accent; cursor = $c.cursor; selectionForeground = $c.selection_foreground; selectionBackground = $c.selection_background
   }

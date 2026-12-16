@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.3.0
+
+- Non-Omarchy section: 59 fan-made themes vendored into their own picker strip and tray submenu (headed "Non-Omarchy"), next to the 29 Omarchy themes. Dracula, Ayu Dark/Light/Mirage, Solarized + Solarized Light, Synthwave '84, One Dark Pro, Cobalt2 and dozens more from awesome-omarchy; palettes converted to canonical form where repos used named keys or alacritty.toml, one 2560px wallpaper and generated folder/recycle icons each. Themes installed by URL are stamped into this section too (`windows.json` `section`), and the tray menu is split Omarchy / Non-Omarchy.
+- Fixed: the theme installer downloads with curl.exe when available (PowerShell 5.1's Invoke-WebRequest intermittently EOFs on GitHub zip downloads) and strips a trailing `.theme` from repo names (omarchy-agentuity.theme -> agentuity).
+
 ## 1.2.0
 
 - Wider safety net in tests: the sandboxed apply/restore suite now covers 16 apps (added Thunderbird, PowerToys, Starship, JetBrains), and registry-writing plus process-spawning integrations (Windows, Console, icons, Office, Flow, Rainmeter, Spotify, tiling WM) no-op in the sandbox instead of touching your real registry or apps. Applying with `-RestartApps` is also a no-op in tests now.

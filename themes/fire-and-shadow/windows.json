@@ -1,0 +1,10 @@
+{
+  "section": "non-omarchy",
+  "source": "https://github.com/mattbbia/fire-and-shadow",
+  "backgroundDark": "#070503",
+  "foregroundBright": "#e5c6b4",
+  "extra": {
+    "orange": "#be9f81",
+    "border": "#605d57"
+  }
+}

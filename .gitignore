@@ -15,6 +15,7 @@ vendor/omarchy-wm/
 integrations/discord/generated/
 
 # Windows and editor noise
+Microsoft/
 Thumbs.db
 Desktop.ini
 .DS_Store

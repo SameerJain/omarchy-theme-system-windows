@@ -1,0 +1,10 @@
+{
+  "section": "non-omarchy",
+  "source": "https://github.com/ForrestKnight/omarchy-forest-night-theme",
+  "backgroundDark": "#14191c",
+  "foregroundBright": "#ffffff",
+  "extra": {
+    "orange": "#e67e22",
+    "border": "#4a5568"
+  }
+}

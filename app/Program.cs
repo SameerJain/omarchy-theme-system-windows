@@ -86,14 +86,16 @@ static class App
         m.Items.Clear();
         m.Items.Add("Open picker", null, (_, _) => OpenPicker()).Font = new Font(m.Font, FontStyle.Bold);
         m.Items.Add("Random theme", null, (_, _) => ApplyRandom());
-        var themes = new ToolStripMenuItem("Themes");
+        var themes = new ToolStripMenuItem("Omarchy");
+        var nonThemes = new ToolStripMenuItem("Non-Omarchy");
         var current = CurrentTheme();
         foreach (var t in Themes())
         {
-            var item = new ToolStripMenuItem(Title(t), null, (_, _) => Apply(t)) { Checked = t == current };
-            themes.DropDownItems.Add(item);
+            var item = new ToolStripMenuItem(DisplayTitle(t), null, (_, _) => Apply(t)) { Checked = t == current };
+            (IsNonOmarchy(t) ? nonThemes : themes).DropDownItems.Add(item);
         }
         m.Items.Add(themes);
+        if (nonThemes.DropDownItems.Count > 0) m.Items.Add(nonThemes);
         m.Items.Add(new ToolStripSeparator());
         var onStart = new ToolStripMenuItem("Start with Windows") { Checked = Registry.CurrentUser.OpenSubKey(RunKey)?.GetValue("OmarchyThemeSystem") != null };
         onStart.Click += (_, _) => SetStartup(!onStart.Checked);
@@ -130,6 +132,16 @@ static class App
 
     static string Title(string name) =>
         string.Join(' ', name.Split('-').Select(w => w.Length > 0 ? char.ToUpper(w[0]) + w[1..] : w));
+
+    // windows.json may override the title (IBM, VHS80, ...) and marks Non-Omarchy themes
+    static JsonNode? WindowsJson(string name)
+    {
+        try { return JsonNode.Parse(File.ReadAllText(Path.Combine(Root, "themes", name, "windows.json"))); } catch { return null; }
+    }
+
+    static bool IsNonOmarchy(string name) { try { return WindowsJson(name)?["section"]?.GetValue<string>() == "non-omarchy"; } catch { return false; } }
+
+    static string DisplayTitle(string name) { try { var d = WindowsJson(name)?["displayName"]?.GetValue<string>(); if (!string.IsNullOrEmpty(d)) return d; } catch { } return Title(name); }
 
     static string? CurrentTheme()
     {
@@ -182,12 +194,12 @@ static class App
         Save(PickerPrefs, p);
         var script = Path.Combine(Root, "scripts", "Set-OmarchyTheme.ps1");
         var proc = Run("powershell.exe", $"-NoProfile -ExecutionPolicy Bypass -File \"{script}\" -Theme {theme} -Apps {apps}");
-        tray?.ShowBalloonTip(2000, "Omarchy", $"Applying {Title(theme)}...", ToolTipIcon.None);
+        tray?.ShowBalloonTip(2000, "Omarchy", $"Applying {DisplayTitle(theme)}...", ToolTipIcon.None);
         if (proc != null)
         {
             proc.EnableRaisingEvents = true;
             // Exited fires on a worker thread; the tray belongs to the UI thread
-            proc.Exited += (_, _) => ui?.Post(_ => tray?.ShowBalloonTip(2000, "Omarchy", $"{Title(theme)} applied", ToolTipIcon.None), null);
+            proc.Exited += (_, _) => ui?.Post(_ => tray?.ShowBalloonTip(2000, "Omarchy", $"{DisplayTitle(theme)} applied", ToolTipIcon.None), null);
         }
     }
 
