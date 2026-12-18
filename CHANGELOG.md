@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.3.2
+
+- The picker has a **New random theme every day** checkbox. It is the same setting as **Change theme daily** in the tray menu, and turning it on also turns on Start with Windows so the tray app can do the switch.
+
 ## 1.3.1
 
 - qBittorrent is themed: a folder UI theme (`%APPDATA%\qBittorrent\omarchy-theme`, palette plus torrent-state and log colors) is rewritten on each apply and selected in `qBittorrent.ini` while qBittorrent is closed. Restore puts the original ini back.

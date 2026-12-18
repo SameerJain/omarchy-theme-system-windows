@@ -41,7 +41,8 @@ themes (see Themes below).
   the notification area: right-click the icon for **Random theme**, every theme,
   **Start with Windows**, **Random theme at startup**, **Change theme daily**
   (a new random theme each calendar day; the tray app starts with Windows and
-  rolls over at midnight) and **Pre-install all themes** (all VS Code/Cursor
+  rolls over at midnight; the picker's **New random theme every day** box is
+  the same setting) and **Pre-install all themes** (all VS Code/Cursor
   extensions, OpenCode themes, Obsidian snippets, btop themes and Windows
   Terminal schemes, without switching your current look). On launch it also
   checks GitHub quietly and shows a balloon tip if a newer release exists.

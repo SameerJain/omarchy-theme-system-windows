@@ -134,6 +134,7 @@ foreach ($a in $AppDefs) { try { $a.Found = [bool](& $a.Test) } catch { $a.Found
         <ScrollViewer x:Name="AppScroll" Height="92" VerticalScrollBarVisibility="Auto" Padding="8">
           <WrapPanel x:Name="AppPanel" Orientation="Horizontal"/>
         </ScrollViewer>
+        <CheckBox x:Name="DailyBox" Content="New random theme every day" Foreground="#c0caf5" Margin="0,8,0,0" ToolTip="Same as Change theme daily in the tray menu. The tray app does the switch, so it also turns on Start with Windows."/>
         <TextBlock x:Name="Status" Text="Select a theme, tick apps, Apply." Foreground="#7aa2f7" Margin="0,10,0,0" TextWrapping="Wrap"/>
         <ProgressBar x:Name="Progress" Height="6" Margin="0,6,0,0" Minimum="0" Maximum="1" Visibility="Collapsed" Foreground="#7aa2f7" Background="#16161e" BorderThickness="0"/>
         <TextBox x:Name="LogBox" Height="110" Margin="0,8,0,0" Visibility="Collapsed" FontFamily="Consolas" FontSize="11" Background="#16161e" Foreground="#787c99" BorderBrush="#292e42" IsReadOnly="True" VerticalScrollBarVisibility="Auto" TextWrapping="Wrap"/>
@@ -566,6 +567,23 @@ $BtnInstall.Add_Click({
   $Status.Text = "Theme installed. It's in the list now."
 })
 $BtnClose.Add_Click({ $win.Close() })
+# shares app.json with the tray app, which does the daily switch
+$AppPrefs = Join-Path $env:LOCALAPPDATA 'OmarchyThemeSystem\app.json'
+$DailyBox = $win.FindName("DailyBox")
+$DailyBox.IsChecked = try { [bool](Get-Content $AppPrefs -Raw | ConvertFrom-Json).changeDaily } catch { $false }
+$DailyBox.Add_Click({
+  $p = try { Get-Content $AppPrefs -Raw | ConvertFrom-Json } catch { $null }
+  if (-not $p) { $p = [pscustomobject]@{} }
+  $on = [bool]$DailyBox.IsChecked
+  $p | Add-Member changeDaily $on -Force
+  # today's theme stays; the first switch happens tomorrow
+  if ($on) { $p | Add-Member lastDailyDate (Get-Date -Format 'yyyy-MM-dd') -Force }
+  New-Item (Split-Path $AppPrefs) -ItemType Directory -Force | Out-Null
+  $p | ConvertTo-Json | Set-Content $AppPrefs -Encoding UTF8
+  $exe = Join-Path $Root 'dist\OmarchyThemeSystem.exe'
+  if ($on -and (Test-Path $exe)) { Set-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' OmarchyThemeSystem "`"$exe`" --startup" }
+  $Status.Text = if ($on) { 'A new random theme every day, starting tomorrow.' } else { 'Daily theme change is off.' }
+})
 $BtnRandom.Add_Click({
   $pick = @(($Shown + $ShownNon) | Where-Object { $_ -and $_ -ne (Get-SelectedTheme) }) | Get-Random
   if ($pick) {
