@@ -182,6 +182,13 @@
     "detect": "Test-Path \"$env:APPDATA\\FlowLauncher\\Settings\\Settings.json\""
   },
   {
+    "key": "qbittorrent",
+    "label": "qBittorrent",
+    "file": "qbittorrent.ps1",
+    "detect": "Test-Path \"$env:APPDATA\\qBittorrent\\qBittorrent.ini\"",
+    "note": "Reopen qBittorrent to load the theme. The first switch needs it closed."
+  },
+  {
     "key": "omarchywm",
     "label": "Tiling WM + bar",
     "file": "omarchywm.ps1",

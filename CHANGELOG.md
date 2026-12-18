@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.3.1
+
+- qBittorrent is themed: a folder UI theme (`%APPDATA%\qBittorrent\omarchy-theme`, palette plus torrent-state and log colors) is rewritten on each apply and selected in `qBittorrent.ini` while qBittorrent is closed. Restore puts the original ini back.
+- The desktop test now checks all ten Zebar bar colors and both GlazeWM border colors for every one of the 88 themes, not just background and accent.
+
 ## 1.3.0
 
 - Non-Omarchy section: 59 fan-made themes vendored into their own picker strip and tray submenu (headed "Non-Omarchy"), next to the 29 Omarchy themes. Dracula, Ayu Dark/Light/Mirage, Solarized + Solarized Light, Synthwave '84, One Dark Pro, Cobalt2 and dozens more from awesome-omarchy; palettes converted to canonical form where repos used named keys or alacritty.toml, one 2560px wallpaper and generated folder/recycle icons each. Themes installed by URL are stamped into this section too (`windows.json` `section`), and the tray menu is split Omarchy / Non-Omarchy.

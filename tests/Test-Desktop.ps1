@@ -11,7 +11,8 @@ try {
   $bar = "$Root\.glzr\zebar\omarchy"
   $config = "$Root\.glzr\glazewm\config.yaml"
   New-Item -ItemType Directory -Path $bar,(Split-Path $config) -Force | Out-Null
-  $originalCss = ':root { --bg: #1a1b26; --accent: #7aa2f7; --hover: rgb(122 162 247 / 18%); }'
+  # every color variable the shipped bar uses, so a palette key missing for any theme shows up here
+  $originalCss = ':root { --bg: #1a1b26; --bg2: #16161e; --fg: #a9b1d6; --fg-hi: #c0caf5; --line: #292e42; --dim: #565f89; --accent: #7aa2f7; --green: #9ece6a; --warn: #e0af68; --crit: #f7768e; --hover: rgb(122 162 247 / 18%); }'
   foreach ($f in 'styles.css','popup.css') { [IO.File]::WriteAllText("$bar\$f", $originalCss) }
   $yaml = @'
   focused_window:
@@ -30,7 +31,8 @@ try {
     . "$repo\integrations\omarchywm.ps1"
     foreach ($f in 'styles.css','popup.css') {
       $actual = [IO.File]::ReadAllText("$bar\$f")
-      if ($actual -notlike "*--accent: $($T.accent);*" -or $actual -notlike "*--bg: $($T.background);*") { throw "$($T.name) missed $f" }
+      $want = @{ bg=$T.background; bg2=$T.backgroundDark; fg=$T.foreground; 'fg-hi'=$T.foregroundBright; line=$T.extra.border; dim=$T.brightBlack; accent=$T.accent; green=$T.green; warn=$T.yellow; crit=$T.red }
+      foreach ($k in $want.Keys) { if (-not $want[$k] -or $actual -notlike "*--${k}: $($want[$k]);*") { throw "$($T.name) missed --$k in $f" } }
     }
     $active = if ($T.extra.activeBorder) { $T.extra.activeBorder } else { $T.accent }
     $want = $yaml.Replace('#112233', $active).Replace('#445566', $T.extra.gutter)

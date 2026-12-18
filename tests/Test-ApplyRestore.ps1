@@ -6,7 +6,7 @@ $Root = Split-Path -Parent $PSScriptRoot
 $Sandbox = Join-Path ([IO.Path]::GetTempPath()) "omarchy-test-$([guid]::NewGuid().ToString('N').Substring(0,8))"
 # Obsidian and Vencord rewrite their own JSON layout, so those files compare by content, not bytes
 $Reformatted = '\\(appearance|app)\.json$|\\Vencord\\settings\\settings\.json$|\\LocalState\\settings\.json$|\\\.config\\opencode\\cli\.json$|\\\.claude\\settings\.json$|\\Microsoft\\PowerToys\\settings\.json$'
-$Apps = 'vscode,cursor,obsidian,firefox,zen,thunderbird,alacritty,wezterm,nvim,discord,terminal,opencode,claude,powertoys,starship,jetbrains'
+$Apps = 'vscode,cursor,obsidian,firefox,zen,thunderbird,alacritty,wezterm,nvim,discord,terminal,opencode,claude,powertoys,starship,jetbrains,qbittorrent'
 
 $files = [ordered]@{
   'AppData\Code\User\settings.json' = "{`n  // my settings`n  `"editor.fontSize`": 14,`n  `"workbench.colorTheme`": `"Monokai`",`n  `"workbench.colorCustomizations`": { `"editor.background`": `"#000000`" },`n}`n"
@@ -31,6 +31,7 @@ $files = [ordered]@{
   'AppData\Thunderbird\Profiles\t\chrome\userChrome.css' = "/* mine */`n"
   'LocalAppData\Microsoft\PowerToys\settings.json' = '{"version":"0.0","theme":"system","general":{"startup":false}}'
   'Home\.config\starship.toml' = 'format = "$directory"`n'
+  'AppData\qBittorrent\qBittorrent.ini' = "[Meta]`r`nMigrationVersion=8`r`n`r`n[Preferences]`r`nGeneral\CloseToTrayNotified=true`r`n"
   'AppData\JetBrains\IntelliJIdea2024\options\colors.scheme.xml' = '<application><component name="LafManager"><global_color_scheme name="Darcula" /></component></application>'
 }
 

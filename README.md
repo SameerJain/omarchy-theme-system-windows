@@ -174,6 +174,13 @@ powershell -ExecutionPolicy Bypass -File "$HOME\omarchy-theme-system-windows\scr
   puts your own back and removes the generated scheme.
 - **Rainmeter** — `Omarchy` skin (clock + date + accent bar); `Omarchy.ini` is
   rewritten with the theme colors on each apply.
+- **qBittorrent** — a folder UI theme (`%APPDATA%\qBittorrent\omarchy-theme`:
+  `config.json` palette, torrent-state and log colors, plus a small
+  `stylesheet.qss`) is rewritten on each apply and selected in
+  `qBittorrent.ini`. qBittorrent loads it at startup, so reopen it. It keeps
+  its settings in memory, so the first switch to the theme waits until you
+  quit it from the tray; after that, every apply just rewrites the folder.
+  Restore puts your original `qBittorrent.ini` back and removes the folder.
 - **Lively Wallpaper** — installed (`winget`, free/open-source) for animated
   wallpapers; static Omarchy art remains the default.
 - **Tiling desktop** (GlazeWM + Zebar top bar, from
