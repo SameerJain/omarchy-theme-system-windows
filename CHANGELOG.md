@@ -1,5 +1,13 @@
 # Changelog
 
+## 2.1.2
+
+Updating from 2.1.0 on a slow connection? Download this release by hand. The 2.1.0 updater gives up after four minutes.
+
+- **Health** is now **App status**. It groups apps by failed, working, not themed yet and not installed, and explains each group.
+- The picker window and taskbar button use the Omarchy icon.
+- The picker stays readable when you apply a light theme.
+
 ## 2.1.1
 
 Updating from 2.1.0 on a slow connection? Download this release by hand. The 2.1.0 updater gives up after four minutes.

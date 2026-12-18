@@ -363,7 +363,7 @@ impl eframe::App for Picker {
                             self.status = "Checking GitHub…".into();
                             self.job = Some(thread::spawn(move || updates::update(&root)))
                         }
-                        for (label, panel) in [("Manage", Panel::Manage), ("History", Panel::History), ("Health", Panel::Health)] {
+                        for (label, panel) in [("Manage", Panel::Manage), ("History", Panel::History), ("App status", Panel::Health)] {
                             if ui.add_enabled(self.job.is_none(), egui::Button::new(label)).clicked() {
                                 self.open_panel(panel)
                             }
@@ -529,7 +529,8 @@ impl eframe::App for Picker {
                             self.custom.clear()
                         }
                         ui.horizontal(|ui| {
-                            ui.strong(format!("{} apps selected", self.defs.iter().filter(|a| a.2).count()));
+                            let count = self.defs.iter().filter(|a| a.2).count();
+                            ui.strong(format!("{count} app{} selected", if count == 1 { "" } else { "s" }));
                             if ui.button("Select detected").clicked() {
                                 for (_, found, on) in &mut self.defs {
                                     *on = *found
@@ -691,8 +692,14 @@ pub fn open(root: &Path, smoke: bool) -> Result<()> {
         first: true,
     };
     app.select(idx);
+    let icon = image::load_from_memory(include_bytes!("../../app/app.ico"))?.into_rgba8();
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
+            .with_icon(egui::IconData {
+                width: icon.width(),
+                height: icon.height(),
+                rgba: icon.into_raw(),
+            })
             .with_inner_size(if smoke && env::var_os("OMARCHY_SMALL").is_some() {
                 [820., 560.]
             } else {
@@ -717,6 +724,10 @@ pub fn open(root: &Path, smoke: bool) -> Result<()> {
                 }
                 cc.egui_ctx.set_fonts(fonts);
             }
+            // The window is always dark, even when a light theme changes Windows.
+            cc.egui_ctx.set_theme(egui::Theme::Dark);
+            cc.egui_ctx
+                .send_viewport_cmd(egui::ViewportCommand::SetTheme(egui::SystemTheme::Dark));
             let mut visuals = egui::Visuals::dark();
             visuals.widgets.noninteractive.fg_stroke.color = Color32::from_rgb(231, 235, 245);
             visuals.weak_text_color = Some(Color32::from_rgb(163, 174, 194));

@@ -15,6 +15,16 @@ fn screen_size(space: Vec2, aspect: f32) -> Vec2 {
     Vec2::new(h * aspect, h)
 }
 
+// 0 failed, 1 working, 2 no result yet, 3 not installed
+fn app_group(found: bool, result: &Value) -> usize {
+    match result["status"].as_str() {
+        Some("error") => 0,
+        _ if !found => 3,
+        Some("ok") => 1,
+        _ => 2,
+    }
+}
+
 impl Picker {
     pub(super) fn jump(&mut self, name: &str) {
         self.search.clear();
@@ -133,7 +143,7 @@ impl Picker {
             ui.set_width(620.);
             ui.horizontal(|ui| {
                 ui.heading(match panel {
-                    Panel::Health => "Integration health",
+                    Panel::Health => "App status",
                     Panel::History => "Recent themes",
                     Panel::Manage => "Theme manager",
                     Panel::Restore => "Restore originals?",
@@ -150,29 +160,42 @@ impl Picker {
             ui.separator();
             match panel {
                 Panel::Health => {
-                    let found = self.defs.iter().filter(|d| d.1).count();
-                    let failed = self.defs.iter().filter(|d| self.state["health"][d.0["key"].as_str().unwrap()]["status"] == "error").count();
-                    ui.label(format!("{found} of {} detected    ·    {failed} errors    ·    Last reported result per app", self.defs.len()));
-                    ui.weak("A successful run can skip an unavailable app. Check the notes for restart instructions.");
+                    ui.label("Did your last theme change work in each app? This list only reports. It changes nothing.");
+                    let mut groups: [Vec<&Value>; 4] = Default::default();
+                    for (d, found, _) in &self.defs {
+                        groups[app_group(*found, &self.state["health"][d["key"].as_str().unwrap()])].push(d);
+                    }
                     egui::ScrollArea::vertical().id_salt("health").max_height(height).show(ui, |ui| {
-                        for (d, found, _) in &self.defs {
-                            let result = &self.state["health"][d["key"].as_str().unwrap()];
-                            ui.horizontal(|ui| {
-                                ui.strong(d["label"].as_str().unwrap());
-                                ui.weak(if *found { "Detected" } else { "Not detected" });
-                                match result["status"].as_str() {
-                                    Some("error") => ui.colored_label(Color32::LIGHT_RED, "Failed"),
-                                    Some("ok") => ui.colored_label(Color32::LIGHT_GREEN, format!("Completed · {}", result["message"].as_str().unwrap_or_default())),
-                                    _ => ui.weak("No result yet"),
-                                };
-                            });
-                            if result["status"] == "error" {
-                                ui.label(result["message"].as_str().unwrap_or_default());
+                        for (i, (title, color, help)) in [
+                            ("Needs attention", Color32::LIGHT_RED, "The last change failed here. Fix the problem below, then apply the theme again."),
+                            ("Working", Color32::LIGHT_GREEN, "The last change finished here."),
+                            ("Not themed yet", Color32::LIGHT_YELLOW, "Installed, but Omarchy has no result yet. Tick the app and apply a theme."),
+                            ("Not installed", Color32::GRAY, "Omarchy did not find these on this PC. You can ignore them."),
+                        ]
+                        .into_iter()
+                        .enumerate()
+                        {
+                            if groups[i].is_empty() {
+                                continue;
                             }
-                            if let Some(note) = d["note"].as_str() {
-                                ui.weak(note);
+                            ui.add_space(8.);
+                            ui.colored_label(color, RichText::new(format!("{title} ({})", groups[i].len())).strong());
+                            ui.weak(help);
+                            if i > 1 {
+                                ui.label(groups[i].iter().map(|d| d["label"].as_str().unwrap()).collect::<Vec<_>>().join(", "));
+                                continue;
                             }
-                            ui.separator();
+                            for d in &groups[i] {
+                                let message = self.state["health"][d["key"].as_str().unwrap()]["message"].as_str().unwrap_or_default();
+                                let theme = self.list.iter().find(|t| t["name"] == message).map_or(message, |t| t["displayName"].as_str().unwrap());
+                                ui.horizontal_wrapped(|ui| {
+                                    ui.strong(d["label"].as_str().unwrap());
+                                    ui.label(theme);
+                                    if let Some(note) = d["note"].as_str() {
+                                        ui.weak(note);
+                                    }
+                                });
+                            }
                         }
                     });
                 }
@@ -307,6 +330,14 @@ mod tests {
         assert!(visible(&a, "nor", true, false, &f));
         assert!(!visible(&a, "nor", true, true, &f));
         assert!(visible(&b, "", false, true, &f));
+    }
+    #[test]
+    fn status_groups_show_failures_and_ignore_skipped_apps() {
+        let (ok, error) = (json!({"status":"ok"}), json!({"status":"error"}));
+        assert_eq!(app_group(false, &error), 0);
+        assert_eq!(app_group(true, &ok), 1);
+        assert_eq!(app_group(true, &Value::Null), 2);
+        assert_eq!(app_group(false, &ok), 3);
     }
     #[test]
     fn preview_matches_monitor() {

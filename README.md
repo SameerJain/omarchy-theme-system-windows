@@ -79,9 +79,9 @@ your last successful selection. Hover over an app for detection and restart deta
 - **Terminal** and **VS Code** show live palette samples. Your fonts and
   installed extensions can change the final appearance. The picker uses Arial
   when installed, with fallback fonts for missing symbols.
-- **Health** checks which apps are installed and shows the latest result
-  reported by each integration, errors and restart instructions. An integration
-  can finish without changing anything when the app is unavailable.
+- **App status** shows whether the last theme change worked in each app. Failed
+  apps come first with the reason, then working apps, installed apps without a
+  result yet, and apps that aren't on this PC. It only reports and changes nothing.
 - **History** loads one of your last 20 theme changes for review. Click
   **Apply theme** to reuse its wallpaper and successful app selection.
 - **Undo last change** (or `--undo`) reapplies each affected app's previous
