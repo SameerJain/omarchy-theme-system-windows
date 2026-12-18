@@ -25,6 +25,7 @@ the app opens without a terminal window. For a source checkout, build with
 stable Rust and the Windows MSVC build tools. Run `git pull --ff-only` and rebuild to update.
 On a release install, **Update** downloads the release and checks its SHA-256
 before installation. Exit the tray app and reopen it to use the new version.
+From the command line, use `dist\OmarchyThemeSystem.exe --update`.
 **Upgrading from 2.0?** Back up edited theme folders first. The older updater
 can overwrite local edits. Starting with 2.1, the updater compares each theme
 against the previous release's file hashes. It leaves changed folders alone,
@@ -56,9 +57,9 @@ themes (see Themes below).
   It adds itself to the
   Start menu and to Apps & features (Uninstall there removes what it added).
 - Or use the Desktop shortcut **Omarchy Theme System for Windows**
-  (`Ctrl+Alt+O`), or run `Launch-Picker.vbs` from a source checkout. Only one
-  picker opens at a time.
-- While a theme applies, the picker shows the current app. Open **Details** for the log.
+  (`Ctrl+Alt+O`). Only one picker opens at a time.
+- While a theme applies, the picker shows the current app. When it finishes, it
+  names any app that failed or needs reopening. Open **Details** for the log.
 ```powershell
 dist\OmarchyThemeSystem.exe
 ```
@@ -308,9 +309,8 @@ omarchy-theme-system-windows/
   templates/     Omarchy's app templates (Obsidian, btop, Chromium)
   native/src/    Rust picker, tray, updater, palette parser and integrations
   integrations/  apps.json lists labels, detection and order
-  scripts/       MSIX packaging
   icons/         generated folder/recycle/this-pc icons per theme
-  tests/         sandboxed native apply/restore check and release validation
+  native/tests/  sandboxed apply, undo and restore check
   factory/       local-only restore baseline (not committed)
   vendor/        optional tiling WM dependency instructions
   app/           Windows icon
@@ -320,8 +320,8 @@ omarchy-theme-system-windows/
 Add the handler to the matching module in `native/src`, route the app key in
 `main.rs`, then add an entry to
 `integrations/apps.json` with its key, label, detection expression and an
-optional note. Add a sample config to `tests/Test-ApplyRestore.ps1` so CI
-checks apply and restore.
+optional note. Set `restart` if the app must reopen to show the theme. Add a
+sample config to `native/tests/apply_restore.rs` so CI checks apply and restore.
 
 ## Tiling desktop (Omarchy keys)
 If installed from the optional `vendor/omarchy-wm` dependency, it runs at

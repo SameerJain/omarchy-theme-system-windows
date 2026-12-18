@@ -172,6 +172,12 @@ impl Picker {
             .filter(|(_, _, on)| *on)
             .map(|(d, _, _)| d["key"].as_str().unwrap().to_owned())
             .collect();
+        let reopen: Vec<_> = self
+            .defs
+            .iter()
+            .filter(|(d, found, on)| *on && *found && d["restart"] == true)
+            .map(|(d, _, _)| d["label"].as_str().unwrap().to_owned())
+            .collect();
         let root = self.root.clone();
         let name = self.list[self.idx]["name"].as_str().unwrap().to_owned();
         let wall = match self.wall {
@@ -199,10 +205,15 @@ impl Picker {
                 false,
                 report,
             )?;
-            Ok(if restore {
+            let done = if restore {
                 "Restore finished".into()
             } else {
                 format!("Applied {name}")
+            };
+            Ok(if reopen.is_empty() {
+                done
+            } else {
+                format!("{done}. Reopen {} to finish", reopen.join(", "))
             })
         }));
     }

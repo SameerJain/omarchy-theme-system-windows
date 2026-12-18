@@ -74,6 +74,7 @@
   {
     "key": "zen",
     "label": "Zen Browser",
+    "restart": true,
     "note": "Restart Zen to load userChrome.css",
     "paths": [
       "APPDATA\\zen\\profiles.ini"
@@ -82,6 +83,7 @@
   {
     "key": "firefox",
     "label": "Firefox",
+    "restart": true,
     "note": "Restart Firefox to load userChrome.css",
     "paths": [
       "APPDATA\\Mozilla\\Firefox\\profiles.ini"
@@ -90,6 +92,7 @@
   {
     "key": "thunderbird",
     "label": "Thunderbird",
+    "restart": true,
     "note": "Restart Thunderbird to load userChrome.css",
     "paths": [
       "APPDATA\\Thunderbird\\profiles.ini"
@@ -152,6 +155,7 @@
   {
     "key": "opencode",
     "label": "OpenCode",
+    "restart": true,
     "note": "Custom Omarchy theme per palette; updates live on next launch",
     "command": "opencode"
   },
@@ -173,6 +177,7 @@
   {
     "key": "jetbrains",
     "label": "JetBrains IDEs",
+    "restart": true,
     "note": "Editor colors and syntax. Reopen the IDE to load the scheme.",
     "paths": [
       "APPDATA\\JetBrains"
@@ -201,6 +206,7 @@
   {
     "key": "qbittorrent",
     "label": "qBittorrent",
+    "restart": true,
     "note": "Reopen qBittorrent to load the theme. The first switch needs it closed.",
     "paths": [
       "APPDATA\\qBittorrent\\qBittorrent.ini"

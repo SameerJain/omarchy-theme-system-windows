@@ -228,8 +228,14 @@ fn run(c: &Context, key: &str) -> Result<()> {
 fn check_errors(errors: Vec<String>) -> Result<()> {
     ensure!(
         errors.is_empty(),
-        "{} app(s) need attention, the rest are done\n{}",
-        errors.len(),
+        "Failed: {}. The rest are done\n{}",
+        errors
+            .iter()
+            .filter_map(|e| e.split(':').next())
+            .collect::<std::collections::BTreeSet<_>>()
+            .into_iter()
+            .collect::<Vec<_>>()
+            .join(", "),
         errors.join("\n")
     );
     Ok(())
@@ -258,6 +264,9 @@ fn start() -> Result<()> {
     }
     if has("--undo") {
         return history::undo(root, None, |s| println!("{s}")).map(|_| ());
+    }
+    if has("--update") {
+        return updates::update(root).map(|s| println!("{s}"));
     }
     if has("--install") {
         return community::install(root, arg("--install")).map(|_| ());
@@ -305,6 +314,113 @@ mod tests {
         }
         write(&path, "[")?;
         assert!(prefs(path).is_err());
+        Ok(())
+    }
+    // The sandbox skips registry apps, so check them against a private HKEY_CURRENT_USER.
+    #[test]
+    fn registry_apps_restore_every_value() -> Result<()> {
+        use windows_sys::Win32::System::Registry::{HKEY_CURRENT_USER, RegOverridePredefKey};
+        use winreg::RegKey;
+
+        fn dump(key: &RegKey, path: &str, out: &mut std::collections::BTreeMap<String, Vec<u8>>) {
+            for (name, value) in key.enum_values().map(Result::unwrap) {
+                // Windows bumps this counter itself when icons refresh.
+                if name == "GlobalAssocChangedCounter" {
+                    continue;
+                }
+                out.insert(
+                    format!("{path}|{name}|{:?}", value.vtype),
+                    value.bytes.to_vec(),
+                );
+            }
+            for name in key.enum_keys().map(Result::unwrap) {
+                dump(
+                    &key.open_subkey(&name).unwrap(),
+                    &format!("{path}\\{name}"),
+                    out,
+                );
+            }
+        }
+        struct Sandbox(RegKey, String);
+        impl Drop for Sandbox {
+            fn drop(&mut self) {
+                unsafe { RegOverridePredefKey(HKEY_CURRENT_USER, std::ptr::null_mut()) };
+                let _ = self.0.delete_subkey_all(&self.1);
+            }
+        }
+        let name = format!(r"Software\OmarchyTest-{}", std::process::id());
+        let real = RegKey::predef(winreg::enums::HKEY_CURRENT_USER).open_subkey("")?;
+        let fake = real.create_subkey(&name)?.0;
+        let sandbox = Sandbox(real, name);
+        let set = |path: &str, name: &str, value: &dyn Fn(&RegKey, &str) -> std::io::Result<()>| {
+            value(&fake.create_subkey(path)?.0, name)
+        };
+        let themes = r"SOFTWARE\Microsoft\Windows\CurrentVersion\Themes\Personalize";
+        set(r"SOFTWARE\Microsoft\Windows\DWM", "AccentColor", &|k, n| {
+            k.set_value(n, &0xff010203u32)
+        })?;
+        set(themes, "AppsUseLightTheme", &|k, n| k.set_value(n, &1u32))?;
+        set(
+            r"SOFTWARE\Microsoft\Office\16.0\Common",
+            "UI Theme",
+            &|k, n| k.set_value(n, &4u32),
+        )?;
+        set("Console", "ColorTable00", &|k, n| {
+            k.set_value(n, &0x123456u32)
+        })?;
+        set(r"SOFTWARE\Policies\Chromium", "Other", &|k, n| {
+            k.set_value(n, &"mine")
+        })?;
+        let bin = r"SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\CLSID\{645FF040-5081-101B-9F08-00AA002F954E}\DefaultIcon";
+        for value in ["", "empty", "full"] {
+            set(bin, value, &|k, n| k.set_value(n, &format!("mine-{value}")))?;
+        }
+
+        let repo = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
+        let tmp = tempfile::tempdir()?;
+        for kind in ["folder", "recycle-empty", "recycle-full"] {
+            write(tmp.path().join(format!("icons/nord-{kind}.ico")), "")?;
+        }
+        let mut c = context(
+            tmp.path(),
+            palette::load(&repo.join("themes/nord"))?,
+            "keep",
+            false,
+            false,
+        )?;
+        c.test = false;
+        c.local = tmp.path().into();
+        let keys = ["windows", "icons", "console", "office", "chromium"];
+        let mut before = Default::default();
+        dump(&fake, "", &mut before);
+        assert_eq!(
+            unsafe { RegOverridePredefKey(HKEY_CURRENT_USER, fake.raw_handle() as _) },
+            0
+        );
+        for key in keys {
+            run(&c, key)?;
+        }
+        let get = |path: &str, name: &str| fake.open_subkey(path)?.get_value::<u32, _>(name);
+        assert_eq!(get(themes, "AppsUseLightTheme")?, 0);
+        assert_eq!(get("Console", "ColorTable00")?, 0x40342e);
+        assert_eq!(
+            get(r"SOFTWARE\Microsoft\Office\16.0\Common", "UI Theme")?,
+            6
+        );
+        let policy: String = fake
+            .open_subkey(r"SOFTWARE\Policies\Chromium")?
+            .get_value("BrowserThemeColor")?;
+        assert_eq!(policy, "#2e3440");
+        let icon: String = fake.open_subkey(bin)?.get_value("full")?;
+        assert!(icon.ends_with("nord-recycle-full.ico,0"));
+        c.restore = true;
+        for key in keys {
+            run(&c, key)?;
+        }
+        let mut after = Default::default();
+        dump(&fake, "", &mut after);
+        drop(sandbox);
+        assert_eq!(before, after);
         Ok(())
     }
     #[test]

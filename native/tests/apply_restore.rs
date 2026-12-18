@@ -1,0 +1,289 @@
+//! Applies and restores themes against sample configs in a throwaway folder.
+use serde_json::{Value, json};
+use std::{
+    collections::BTreeMap,
+    fs,
+    path::{Path, PathBuf},
+    process::Command,
+    thread::sleep,
+    time::{Duration, Instant},
+};
+
+const APPS: &str = "vscode,cursor,obsidian,firefox,zen,thunderbird,alacritty,wezterm,nvim,discord,terminal,opencode,claude,powertoys,starship,jetbrains,qbittorrent,flow,rainmeter,omarchywm";
+
+const FILES: &[(&str, &str)] = &[
+    (
+        "AppData/FlowLauncher/Settings/Settings.json",
+        r#"{"Theme":"custom"}"#,
+    ),
+    (
+        "Home/.glzr/zebar/omarchy/styles.css",
+        ":root { --bg: #123456; }",
+    ),
+    (
+        "Home/.glzr/glazewm/config.yaml",
+        "focused_window:\r\n  border:\r\n    color: '#112233'",
+    ),
+    (
+        "AppData/Code/User/settings.json",
+        "{\n  // my settings\n  \"editor.fontSize\": 14,\n  \"workbench.colorTheme\": \"Monokai\",\n  \"workbench.colorCustomizations\": { \"editor.background\": \"#000000\" },\n}\n",
+    ),
+    (
+        "AppData/Cursor/User/settings.json",
+        "{\n  // cursor\n  \"editor.tabSize\": 2\n}\n",
+    ),
+    (
+        "AppData/obsidian/obsidian.json",
+        r#"{"vaults":{"v1":{"path":"VAULT"}}}"#,
+    ),
+    (
+        "Vault/.obsidian/appearance.json",
+        r#"{"enabledCssSnippets":["mine"]}"#,
+    ),
+    (
+        "AppData/Mozilla/Firefox/profiles.ini",
+        "[Profile0]\nIsRelative=1\nPath=Profiles/abc\n",
+    ),
+    (
+        "AppData/Mozilla/Firefox/Profiles/abc/prefs.js",
+        "user_pref(\"browser.startup.page\", 3);\n",
+    ),
+    (
+        "AppData/Mozilla/Firefox/Profiles/abc/chrome/userChrome.css",
+        "/* mine */\n#nav-bar { padding: 2px; }\n",
+    ),
+    (
+        "AppData/zen/profiles.ini",
+        "[Profile0]\nIsRelative=1\nPath=Profiles/z\n",
+    ),
+    (
+        "AppData/zen/Profiles/z/prefs.js",
+        "user_pref(\"toolkit.legacyUserProfileCustomizations.stylesheets\", false);\n",
+    ),
+    (
+        "AppData/alacritty/alacritty.toml",
+        "[window]\nopacity = 0.9\n",
+    ),
+    ("Home/.config/wezterm/wezterm.lua", "return {}\n"),
+    ("LocalAppData/nvim/init.lua", "-- mine\n"),
+    (
+        "LocalAppData/Discord-PhoenixData/device_prefs.json",
+        r#"{"keep":true}"#,
+    ),
+    (
+        "AppData/Vencord/settings/settings.json",
+        r#"{"autoUpdate": true, "enabledThemes": ["mine.css"], "plugins": {"ClientTheme": {"enabled": false, "color": "313338"}, "Other": {"enabled": true}}}"#,
+    ),
+    (
+        "LocalAppData/Packages/Microsoft.WindowsTerminal_8wekyb3d8bbwe/LocalState/settings.json",
+        r##"{"defaultProfile":"{61c54bbd-c2c6-5271-96e7-009a87ff44bf}","profiles":{"defaults":{},"list":[]},"schemes":[{"name":"Campbell","background":"#0C0C0C"}]}"##,
+    ),
+    (
+        "Home/.config/opencode/cli.json",
+        r#"{"model":"test","theme":{"name":"tokyonight","mode":"dark"}}"#,
+    ),
+    (
+        "Home/.claude/settings.json",
+        r#"{"env":{"FOO":"bar"},"permissions":{"allow":["Bash(ls)"]}}"#,
+    ),
+    (
+        "AppData/Thunderbird/profiles.ini",
+        "[Profile0]\nIsRelative=1\nPath=Profiles/t\n",
+    ),
+    (
+        "AppData/Thunderbird/Profiles/t/prefs.js",
+        "user_pref(\"mail.ui.theme\", 0);\n",
+    ),
+    (
+        "AppData/Thunderbird/Profiles/t/chrome/userChrome.css",
+        "/* mine */\n",
+    ),
+    (
+        "LocalAppData/Microsoft/PowerToys/settings.json",
+        r#"{"version":"0.0","theme":"system","general":{"startup":false}}"#,
+    ),
+    ("Home/.config/starship.toml", "format = \"$directory\"\n"),
+    (
+        "AppData/qBittorrent/qBittorrent.ini",
+        "[Meta]\r\nMigrationVersion=8\r\n\r\n[Preferences]\r\nGeneral\\CloseToTrayNotified=true\r\n",
+    ),
+    (
+        "AppData/JetBrains/IntelliJIdea2024/options/colors.scheme.xml",
+        r#"<application><component name="LafManager"><global_color_scheme name="Darcula" /></component></application>"#,
+    ),
+];
+
+// These apps rewrite their own JSON layout, so compare content instead of bytes.
+const REFORMATTED: [&str; 8] = [
+    "FlowLauncher/Settings/Settings.json",
+    "obsidian/obsidian.json",
+    ".obsidian/appearance.json",
+    "Vencord/settings/settings.json",
+    "LocalState/settings.json",
+    ".config/opencode/cli.json",
+    ".claude/settings.json",
+    "PowerToys/settings.json",
+];
+
+#[derive(Debug, PartialEq)]
+enum Content {
+    Bytes(Vec<u8>),
+    Json(Value),
+}
+
+fn snapshot(root: &Path) -> BTreeMap<String, Content> {
+    let mut files = BTreeMap::new();
+    let mut dirs = vec![root.to_owned()];
+    while let Some(dir) = dirs.pop() {
+        for entry in fs::read_dir(dir).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                dirs.push(path);
+                continue;
+            }
+            let key = path
+                .strip_prefix(root)
+                .unwrap()
+                .to_string_lossy()
+                .replace('\\', "/");
+            if key.ends_with(".bak-omarchy") {
+                continue;
+            }
+            let bytes = fs::read(&path).unwrap();
+            let content = if REFORMATTED.iter().any(|s| key.ends_with(s)) {
+                Content::Json(serde_json::from_slice(&bytes).unwrap())
+            } else {
+                Content::Bytes(bytes)
+            };
+            files.insert(key, content);
+        }
+    }
+    files
+}
+
+fn changed<'a>(
+    old: &'a BTreeMap<String, Content>,
+    new: &'a BTreeMap<String, Content>,
+) -> Vec<&'a String> {
+    old.keys()
+        .chain(new.keys().filter(|k| !old.contains_key(*k)))
+        .filter(|k| old.get(*k) != new.get(*k))
+        .collect()
+}
+
+fn run(root: &Path, history: bool, args: &[&str]) {
+    let log = root.with_extension("log");
+    let out = fs::File::create(&log).unwrap();
+    let mut cmd = Command::new(env!("CARGO_BIN_EXE_omarchy-theme-system"));
+    cmd.args(["--apply", "-Apps", APPS])
+        .args(args)
+        .env("APPDATA", root.join("AppData"))
+        .env("LOCALAPPDATA", root.join("LocalAppData"))
+        .env("USERPROFILE", root.join("Home"))
+        .env("OMARCHY_BASELINE", root.join("baseline.json"))
+        // No extension installs, admin prompts or closing this PC's real apps.
+        .env("OMARCHY_TEST", "1")
+        .env_remove("OMARCHY_TEST_HISTORY")
+        .stdout(out.try_clone().unwrap())
+        .stderr(out);
+    if history {
+        cmd.env("OMARCHY_TEST_HISTORY", "1");
+    }
+    let mut child = cmd.spawn().unwrap();
+    let start = Instant::now();
+    let status = loop {
+        if let Some(status) = child.try_wait().unwrap() {
+            break Some(status);
+        }
+        if start.elapsed() > Duration::from_secs(180) {
+            child.kill().unwrap();
+            child.wait().unwrap();
+            break None;
+        }
+        sleep(Duration::from_millis(20));
+    };
+    let text = fs::read_to_string(log).unwrap();
+    assert!(status.is_some_and(|s| s.success()), "{args:?}\n{text}");
+}
+
+#[test]
+fn apply_is_idempotent_and_undo_and_restore_give_back_the_originals() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = &tmp.path().join("sandbox");
+    let read = |path: &str| fs::read_to_string(root.join(path)).unwrap();
+    let state = || -> Value {
+        serde_json::from_str(&read("LocalAppData/OmarchyThemeSystem/picker.json")).unwrap()
+    };
+    let vault = root.join("Vault").to_string_lossy().replace('\\', "/");
+    for (path, text) in FILES {
+        let path: PathBuf = root.join(path);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, text.replace("VAULT", &vault)).unwrap();
+    }
+    let original = snapshot(root);
+
+    run(root, false, &["-Theme", "nord"]);
+    let applied = snapshot(root);
+    assert_eq!(
+        read("LocalAppData/Discord-PhoenixData/device_prefs.json"),
+        r#"{"keep":true}"#
+    );
+    assert!(read("AppData/Vencord/settings/settings.json").contains("omarchy.css"));
+    assert!(
+        root.join("AppData/qBittorrent/omarchy-theme/config.json")
+            .is_file()
+    );
+    let ide = "AppData/JetBrains/IntelliJIdea2024";
+    let icls = format!("{ide}/colors/Omarchy.icls");
+    let nord = regex::Regex::new(
+        r#"(?s)<option name="TEXT">\s*<value>.*?name="BACKGROUND" value="2e3440""#,
+    )
+    .unwrap();
+    assert!(nord.is_match(&read(&icls)));
+    assert!(
+        read(&format!("{ide}/options/colors.scheme.xml"))
+            .contains(r#"global_color_scheme name="Omarchy""#)
+    );
+    let vim = read("LocalAppData/nvim/colors/omarchy.vim");
+    assert!(!vim.contains("{{") && vim.rfind("let g:colors_name") > vim.find("hi clear"));
+    let flow: Value =
+        serde_json::from_str(&read("AppData/FlowLauncher/Settings/Settings.json")).unwrap();
+    assert_ne!(flow["Theme"], "custom");
+    assert!(
+        root.join("Home/Documents/Rainmeter/Skins/Omarchy/Omarchy.ini")
+            .is_file()
+    );
+    assert!(!read("Home/.glzr/zebar/omarchy/styles.css").contains("#123456"));
+    assert!(!read("Home/.glzr/glazewm/config.yaml").contains("#112233"));
+
+    run(root, false, &["-Theme", "nord"]);
+    let again = snapshot(root);
+    assert!(
+        changed(&applied, &again).is_empty(),
+        "second apply changed {:?}",
+        changed(&applied, &again)
+    );
+
+    run(root, true, &["-Theme", "nord", "-Wallpaper", "keep"]);
+    run(root, true, &["-Theme", "catppuccin-latte"]);
+    let p = state();
+    assert_eq!(p["history"].as_array().unwrap().len(), 2);
+    assert_eq!(p["health"]["flow"]["status"], "ok");
+    assert_eq!(p["wallpapers"]["nord"], "keep");
+    assert!(!nord.is_match(&read(&icls)));
+
+    run(root, true, &["--undo"]);
+    let p = state();
+    assert_eq!(p["theme"], "nord");
+    assert_eq!(p["undo"], json!(null));
+    assert!(nord.is_match(&read(&icls)));
+
+    run(root, true, &["-Restore"]);
+    assert!(!root.join(icls).exists());
+    let after = snapshot(root);
+    let lost: Vec<_> = original
+        .keys()
+        .filter(|k| original.get(*k) != after.get(*k))
+        .collect();
+    assert!(lost.is_empty(), "restore did not give back {lost:?}");
+}

@@ -29,7 +29,6 @@ jobs:
           cargo +stable build --locked --release --manifest-path native/Cargo.toml
           New-Item dist -ItemType Directory
           Copy-Item native/target/release/omarchy-theme-system.exe dist/OmarchyThemeSystem.exe
-          ./tests/Test-ApplyRestore.ps1 -Native (Resolve-Path dist/OmarchyThemeSystem.exe)
           $p = Start-Process dist/OmarchyThemeSystem.exe -ArgumentList '--smoke' -WindowStyle Hidden -PassThru
           if (!$p.WaitForExit(60000) -or $p.ExitCode -ne 0) { throw 'Native picker smoke test failed' }
 
@@ -45,7 +44,7 @@ jobs:
         run: |
           $pkg = 'OmarchyThemeSystem'
           if ("v" + (Get-Content VERSION -Raw).Trim() -ne '${{ github.ref_name }}') { throw 'Release tag does not match VERSION' }
-          git archive --format=tar --prefix="$pkg/" HEAD picker themes templates icons LICENSE README.md CHANGELOG.md VERSION Launch-Picker.bat Launch-Picker.vbs | tar -xf -
+          git archive --format=tar --prefix="$pkg/" HEAD picker themes templates icons LICENSE README.md CHANGELOG.md VERSION | tar -xf -
           Copy-Item dist "$pkg\dist" -Recurse
           Set-Content "$pkg\VERSION" '${{ github.ref_name }}' -NoNewline
           $themes = (Resolve-Path "$pkg/themes").Path

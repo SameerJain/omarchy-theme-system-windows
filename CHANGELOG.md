@@ -1,5 +1,16 @@
 # Changelog
 
+## 2.1.1
+
+Updating from 2.1.0 on a slow connection? Download this release by hand. The 2.1.0 updater gives up after four minutes.
+
+- Updates and theme downloads keep going on slow connections. They stop only when the transfer stalls for a minute.
+- After a theme change, the picker names the apps that failed and the apps you need to reopen.
+- `--update` installs the latest release from the command line.
+- The test and packaging scripts are gone. Rust tests now cover apply, undo and restore, including the Windows colors, icons, console, Office and browser policy settings that earlier tests skipped.
+- The `Launch-Picker` scripts are gone. Run `dist\OmarchyThemeSystem.exe`.
+- The unfinished MSIX packaging script is gone, because an installer needs a paid signing certificate.
+
 ## 2.1.0
 
 Back up edited bundled themes before updating from 2.0. The older updater can overwrite them.

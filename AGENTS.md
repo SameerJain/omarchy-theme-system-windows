@@ -16,15 +16,13 @@ Themes use Omarchy's own folder format (`themes/<theme>/colors.toml`, ...).
 ```powershell
 cargo test --locked --release --manifest-path native/Cargo.toml
 cargo build --locked --release --manifest-path native/Cargo.toml
-./tests/Test-Parse.ps1
-./tests/Test-ApplyRestore.ps1   # sandboxed apply twice, then restore must return originals
 ```
 
-CI runs the native suite and sandbox on Windows and parses the remaining scripts with both PowerShell versions. The theme palette and contrast checks are in the Rust tests. Pushing a `v*` tag builds the release zip (`build-windows.yml`).
+`native/tests/apply_restore.rs` applies twice in a sandbox, then undo and restore must return the originals. CI runs the same suite on Windows. The theme palette and contrast checks are in the Rust tests. Pushing a `v*` tag builds the release zip (`build-windows.yml`).
 
 ## Guardrails
 
-- Never apply a theme to the real user profile while testing — use the sandboxed `Test-ApplyRestore.ps1`. Real applies only on the owner's explicit ask.
+- Never apply a theme to the real user profile while testing — use the sandboxed `native/tests/apply_restore.rs`. Real applies only on the owner's explicit ask.
 - `factory/baseline.json` and `*.bak-omarchy` are machine-local restore data; keep them out of commits and output.
 - Apps that hold settings in memory (Flow, Obsidian, Discord) are stopped before writing, never force-written while open — keep that pattern for new integrations.
 - `README.md` is the user-facing spec ("What gets themed", honest limits); update it with any integration or behavior change.
