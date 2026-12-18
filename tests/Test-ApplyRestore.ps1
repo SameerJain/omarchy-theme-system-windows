@@ -5,10 +5,13 @@ $ErrorActionPreference = 'Stop'
 $Root = Split-Path -Parent $PSScriptRoot
 $Sandbox = Join-Path ([IO.Path]::GetTempPath()) "omarchy-test-$([guid]::NewGuid().ToString('N').Substring(0,8))"
 # Obsidian and Vencord rewrite their own JSON layout, so those files compare by content, not bytes
-$Reformatted = '\\(appearance|app)\.json$|\\Vencord\\settings\\settings\.json$|\\LocalState\\settings\.json$|\\\.config\\opencode\\cli\.json$|\\\.claude\\settings\.json$|\\Microsoft\\PowerToys\\settings\.json$'
-$Apps = 'vscode,cursor,obsidian,firefox,zen,thunderbird,alacritty,wezterm,nvim,discord,terminal,opencode,claude,powertoys,starship,jetbrains,qbittorrent'
+$Reformatted = '\\(FlowLauncher\\Settings\\Settings|appearance|app)\.json$|\\Vencord\\settings\\settings\.json$|\\LocalState\\settings\.json$|\\\.config\\opencode\\cli\.json$|\\\.claude\\settings\.json$|\\Microsoft\\PowerToys\\settings\.json$'
+$Apps = 'vscode,cursor,obsidian,firefox,zen,thunderbird,alacritty,wezterm,nvim,discord,terminal,opencode,claude,powertoys,starship,jetbrains,qbittorrent,flow,rainmeter,omarchywm'
 
 $files = [ordered]@{
+  'AppData\FlowLauncher\Settings\Settings.json' = '{"Theme":"custom"}'
+  'Home\.glzr\zebar\omarchy\styles.css' = ':root { --bg: #123456; }'
+  'Home\.glzr\glazewm\config.yaml' = "focused_window:`r`n  border:`r`n    color: '#112233'"
   'AppData\Code\User\settings.json' = "{`n  // my settings`n  `"editor.fontSize`": 14,`n  `"workbench.colorTheme`": `"Monokai`",`n  `"workbench.colorCustomizations`": { `"editor.background`": `"#000000`" },`n}`n"
   'AppData\Cursor\User\settings.json' = "{`n  // cursor`n  `"editor.tabSize`": 2`n}`n"
   'AppData\obsidian\obsidian.json' = '{"vaults":{"v1":{"path":"VAULT"}}}'
@@ -66,7 +69,7 @@ function Run($argList) {
   if (($null -ne $p.ExitCode -and $p.ExitCode -ne 0) -or $out -match 'WARNING|failed') { throw "Applier reported a problem:`n$out" }
 }
 
-$saved = @{ APPDATA = $env:APPDATA; LOCALAPPDATA = $env:LOCALAPPDATA; USERPROFILE = $env:USERPROFILE; OMARCHY_BASELINE = $env:OMARCHY_BASELINE; OMARCHY_TEST = $env:OMARCHY_TEST }
+$saved = @{ APPDATA = $env:APPDATA; LOCALAPPDATA = $env:LOCALAPPDATA; USERPROFILE = $env:USERPROFILE; OMARCHY_BASELINE = $env:OMARCHY_BASELINE; OMARCHY_TEST = $env:OMARCHY_TEST; OMARCHY_TEST_HISTORY = $env:OMARCHY_TEST_HISTORY }
 $fail = @()
 $script:Log = ''
 try {
@@ -77,6 +80,7 @@ try {
   }
   # resolve 8.3 short names (RUNNER~1) so paths match what Get-ChildItem returns
   $Sandbox = (Get-Item $Sandbox).FullName
+  $env:OMARCHY_TEST_HISTORY = $null
   $original = Snapshot
 
   Run @('-Theme', $Theme)
@@ -100,7 +104,19 @@ try {
   $again = Get-Changed $applied (Snapshot)
   if ($again) { $fail += "second apply changed: $($again -join ', ')" }
 
+  if ((Get-Content "$Sandbox\AppData\FlowLauncher\Settings\Settings.json" -Raw | ConvertFrom-Json).Theme -eq 'custom') { $fail += 'Flow unchanged' }
+  if (!(Test-Path "$Sandbox\Home\Documents\Rainmeter\Skins\Omarchy\Omarchy.ini")) { $fail += 'Rainmeter skin missing' }
+  if ((Get-Content "$Sandbox\Home\.glzr\zebar\omarchy\styles.css" -Raw) -match '#123456') { $fail += 'Zebar unchanged' }
+  if ((Get-Content "$Sandbox\Home\.glzr\glazewm\config.yaml" -Raw) -match '#112233') { $fail += 'GlazeWM unchanged' }
+  $env:OMARCHY_TEST_HISTORY = '1'
+  Run @('-Theme', $Theme, '-Wallpaper', 'keep')
   Run @('-Theme', $Other)
+  $picker = "$Sandbox\LocalAppData\OmarchyThemeSystem\picker.json"
+  $state = Get-Content $picker -Raw | ConvertFrom-Json
+  if ($state.history.Count -ne 2 -or $state.health.flow.status -ne 'ok' -or $state.wallpapers.$Theme -ne 'keep') { $fail += 'History, wallpaper or health state missing' }
+  Run @('--undo')
+  $state = Get-Content $picker -Raw | ConvertFrom-Json
+  if ($state.theme -ne $Theme -or $null -ne $state.undo -or $Theme -eq 'nord' -and (Get-Content $schemePath -Raw) -notmatch '2e3440') { $fail += 'Undo did not restore the previous theme' }
   Run @('-Restore')
   if (Test-Path $schemePath) { $fail += 'JetBrains generated scheme left behind' }
   $after = Snapshot

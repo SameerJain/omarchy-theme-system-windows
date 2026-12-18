@@ -70,27 +70,60 @@ pub fn load(dir: &Path) -> Result<Value> {
         .collect::<Vec<_>>()
         .join(" ");
     let mut t = json!({});
+    let mut section = "";
     for line in read(dir.join("colors.toml"))?.lines() {
-        if let Some((k, v)) = line.split_once('=') {
-            let v = v.trim().trim_start_matches('"');
-            if let Some(hex) = v
-                .get(..7)
-                .filter(|h| h.starts_with('#') && h[1..].bytes().all(|x| x.is_ascii_hexdigit()))
-            {
-                t[k.trim()] = json!(hex.to_lowercase())
-            }
+        let line = line.trim();
+        if line.starts_with('[') {
+            section = line.split(']').next().unwrap().trim_start_matches('[');
+            continue;
+        }
+        let Some((key, value)) = line.split_once('=') else {
+            continue;
+        };
+        let key = key.trim();
+        let key = match (section, key) {
+            ("colors.bright", _) => format!("bright_{key}"),
+            ("colors.selection", "text") => "selection_foreground".into(),
+            ("colors.selection", "background") => "selection_background".into(),
+            ("" | "colors" | "colors.primary" | "colors.normal", _)
+            | ("colors.cursor", "cursor") => key.to_owned(),
+            _ => continue,
+        };
+        let value = value.trim().trim_start_matches(['"', '\'']);
+        if let Some(hex) = value
+            .strip_prefix('#')
+            .or_else(|| value.strip_prefix("0x"))
+            .and_then(|v| v.get(..6))
+            .filter(|v| v.bytes().all(|x| x.is_ascii_hexdigit()))
+        {
+            t[key] = json!(format!("#{}", hex.to_ascii_lowercase()));
         }
     }
     for (i, k) in ANSI.iter().enumerate() {
-        t[*k] = t[format!("color{i}")].clone()
+        let num = format!("color{i}");
+        if t[&num].is_null() {
+            let alias = if i < 8 {
+                k.to_string()
+            } else {
+                format!("bright_{}", ANSI[i - 8])
+            };
+            t[&num] = t[alias].clone();
+        }
+        t[*k] = t[num].clone();
     }
     for (dst, src) in [
-        ("selectionForeground", "selection_foreground"),
-        ("selectionBackground", "selection_background"),
-        ("foregroundBright", "foreground"),
+        ("accent", "blue"),
+        ("cursor", "foreground"),
+        ("selection_foreground", "background"),
+        ("selection_background", "foreground"),
     ] {
-        t[dst] = t[src].clone()
+        if t[dst].is_null() {
+            t[dst] = t[src].clone();
+        }
     }
+    t["selectionForeground"] = t["selection_foreground"].clone();
+    t["selectionBackground"] = t["selection_background"].clone();
+    t["foregroundBright"] = t["foreground"].clone();
     let light = dir.join("light.mode").exists();
     t["windows"] = json!({"personalizeAppsLight":light as u8,"personalizeSystemLight":light as u8,"colorPrevalence":(!light) as u8});
     t["flowLauncher"] = json!({"theme":if light{"Win11Light"}else{"Win11Dark"}});
@@ -241,4 +274,39 @@ fn bundled() {
         all.iter().find(|t| t["name"] == "nord").unwrap()["background"],
         "#2e3440"
     );
+}
+
+#[test]
+fn named_and_alacritty_palettes() -> Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let dir = tmp.path().join("sample");
+    let mut named = String::from("foreground = '#abcdef'\nbackground = '0x000012'\n");
+    let mut alacritty = format!(
+        "[colors.primary]\n{named}[colors.selection]\nbackground = '#cccccc'\n[colors.normal]\n"
+    );
+    for (i, key) in ANSI[..8].iter().enumerate() {
+        named.push_str(&format!(
+            "{key} = '#11000{i}'\nbright_{key} = '#22000{i}'\n"
+        ));
+        alacritty.push_str(&format!("{key} = '#11000{i}'\n"));
+    }
+    write(dir.join("colors.toml"), &alacritty)?;
+    assert!(load(&dir).is_err());
+    alacritty.push_str("[colors.bright]\n");
+    for (i, key) in ANSI[..8].iter().enumerate() {
+        alacritty.push_str(&format!("{key} = '#22000{i}'\n"));
+    }
+    for text in [named, alacritty] {
+        write(dir.join("colors.toml"), &text)?;
+        let t = load(&dir)?;
+        assert_eq!(t["background"], "#000012");
+        assert_eq!(t["accent"], "#110004");
+        assert_eq!(t["cursor"], "#abcdef");
+        assert_eq!(t["brightRed"], "#220001");
+        assert_eq!(t["color15"], "#220007");
+        if text.starts_with('[') {
+            assert_eq!(t["selectionBackground"], "#cccccc");
+        }
+    }
+    Ok(())
 }

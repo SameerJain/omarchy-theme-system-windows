@@ -9,8 +9,10 @@ use std::{
 mod palette;
 use palette::{render, themes};
 mod clients;
+mod community;
 mod desktop;
 mod editors;
+mod history;
 mod picker;
 mod shell;
 mod tray;
@@ -94,40 +96,47 @@ fn selected(p: &Value) -> &str {
         .or_else(|| p["theme"][0].as_str())
         .unwrap_or("tokyo-night")
 }
-fn apply_saved(root: &Path, theme: &str, preinstall: bool) -> Result<()> {
-    let p = prefs(data_dir().join("picker.json"))?;
-    let keys = if preinstall { vec![] } else { chosen(&p)? };
-    apply(root, theme, &keys, "", false, preinstall, |_| {})
+fn apply_lock() -> Result<fs::File> {
+    fs::create_dir_all(data_dir())?;
+    let lock = fs::File::create(data_dir().join("apply.lock"))?;
+    lock.try_lock().context("Another theme change is running")?;
+    Ok(lock)
 }
-fn apply(
+fn apply_saved(root: &Path, theme: &str, preinstall: bool) -> Result<()> {
+    change(root, theme, None, None, false, preinstall, |_| {})
+}
+fn change(
     root: &Path,
     theme: &str,
-    keys: &[String],
-    wallpaper: &str,
+    keys: Option<&[String]>,
+    wallpaper: Option<&str>,
     reset: bool,
     preinstall: bool,
     progress: impl Fn(&str),
 ) -> Result<()> {
+    let _lock = apply_lock()?;
+    let mut state = history::load()?;
+    let saved_keys;
+    let keys = match keys {
+        Some(keys) => keys,
+        None if preinstall => &[],
+        None => {
+            saved_keys = chosen(&state)?;
+            &saved_keys
+        }
+    };
+    let saved_wall = history::wallpaper(&state, theme);
+    let wallpaper = if reset || preinstall {
+        ""
+    } else {
+        wallpaper.unwrap_or(&saved_wall)
+    };
     let defs = apps();
     ensure!(
         preinstall
             || (!keys.is_empty() && keys.iter().all(|k| defs.iter().any(|d| d["key"] == *k))),
         "Invalid app selection"
     );
-    let test = env::var_os("OMARCHY_TEST").is_some();
-    if !test && !preinstall {
-        prefs(data_dir().join("picker.json"))?;
-    }
-    ensure!(
-        wallpaper.is_empty()
-            || wallpaper.eq_ignore_ascii_case("keep")
-            || Path::new(wallpaper).is_file(),
-        "Wallpaper file not found"
-    );
-    let local = PathBuf::from(env::var("LOCALAPPDATA")?);
-    fs::create_dir_all(data_dir())?;
-    let lock = fs::File::create(data_dir().join("apply.lock"))?;
-    lock.try_lock().context("Another theme change is running")?;
     let mut palettes = themes(root)?;
     if !preinstall {
         if reset {
@@ -138,18 +147,9 @@ fn apply(
         }
     }
     let mut errors = vec![];
+    let mut done = vec![];
     for t in palettes {
-        let c = Context {
-            root: root.into(),
-            home: env::var("USERPROFILE")?.into(),
-            local: local.clone(),
-            roaming: env::var("APPDATA")?.into(),
-            t,
-            restore: reset,
-            test,
-            preinstall,
-            wallpaper: wallpaper.into(),
-        };
+        let c = context(root, t, wallpaper, reset, preinstall)?;
         for def in &defs {
             let key = def["key"].as_str().unwrap();
             if preinstall {
@@ -162,29 +162,70 @@ fn apply(
             } else if !keys.iter().any(|k| k == key) {
                 continue;
             }
+            if key == "windows" && !c.test && state["active"]["windows"]["wallpaper"] == "keep" {
+                let path = desktop::current_wallpaper()?;
+                history::capture_kept_wall(&mut state, &path);
+            }
             progress(def["label"].as_str().unwrap());
-            let action = match key {
-                "windows" | "icons" | "console" | "office" => desktop::run,
-                "discord" | "obsidian" | "qbittorrent" | "flow" | "powertoys" => clients::run,
-                "vscode" | "cursor" | "jetbrains" | "nvim" | "terminal" => editors::run,
-                "chrome" | "chromium" | "edge" | "brave" | "firefox" | "zen" | "thunderbird"
-                | "omarchywm" | "rainmeter" | "spotify" => web::run,
-                _ => shell::run,
-            };
-            if let Err(e) = action(&c, key) {
-                errors.push(format!("{key}: {e:#}"))
+            match history::result(
+                &mut state,
+                key,
+                run(&c, key),
+                if reset {
+                    "Restored"
+                } else {
+                    c.t["name"].as_str().unwrap()
+                },
+                &progress,
+            ) {
+                Ok(()) => done.push(key),
+                Err(e) => errors.push(e),
             }
         }
     }
-    if !preinstall && !test && errors.len() < keys.len() {
-        let file = data_dir().join("picker.json");
-        let mut p = prefs(&file)?;
-        if !reset {
-            p["theme"] = json!(theme)
-        }
-        p["apps"] = json!(keys);
-        write(file, p.to_string())?;
+    if !preinstall {
+        history::record(&mut state, theme, keys, wallpaper, reset, &done);
+        history::save(&state)?;
     }
+    check_errors(errors)
+}
+fn context(
+    root: &Path,
+    t: Value,
+    wallpaper: &str,
+    restore: bool,
+    preinstall: bool,
+) -> Result<Context> {
+    ensure!(
+        wallpaper.is_empty()
+            || wallpaper.eq_ignore_ascii_case("keep")
+            || Path::new(wallpaper).is_file(),
+        "Wallpaper file not found"
+    );
+    Ok(Context {
+        root: root.into(),
+        home: env::var("USERPROFILE")?.into(),
+        local: env::var("LOCALAPPDATA")?.into(),
+        roaming: env::var("APPDATA")?.into(),
+        t,
+        restore,
+        test: env::var_os("OMARCHY_TEST").is_some(),
+        preinstall,
+        wallpaper: wallpaper.into(),
+    })
+}
+fn run(c: &Context, key: &str) -> Result<()> {
+    let action = match key {
+        "windows" | "icons" | "console" | "office" => desktop::run,
+        "discord" | "obsidian" | "qbittorrent" | "flow" | "powertoys" => clients::run,
+        "vscode" | "cursor" | "jetbrains" | "nvim" | "terminal" => editors::run,
+        "chrome" | "chromium" | "edge" | "brave" | "firefox" | "zen" | "thunderbird"
+        | "omarchywm" | "rainmeter" | "spotify" => web::run,
+        _ => shell::run,
+    };
+    action(c, key)
+}
+fn check_errors(errors: Vec<String>) -> Result<()> {
     ensure!(
         errors.is_empty(),
         "{} app(s) need attention, the rest are done\n{}",
@@ -215,19 +256,22 @@ fn start() -> Result<()> {
     if has("--picker") || has("--smoke") {
         return picker::open(root, has("--smoke"));
     }
+    if has("--undo") {
+        return history::undo(root, None, |s| println!("{s}")).map(|_| ());
+    }
     if has("--install") {
-        return updates::install(root, arg("--install")).map(|_| ());
+        return community::install(root, arg("--install")).map(|_| ());
     }
     if has("--apply") || has("-Restore") || has("-Theme") || has("-Preinstall") {
         let keys = arg("-Apps")
             .split(',')
             .map(String::from)
             .collect::<Vec<_>>();
-        return apply(
+        return change(
             root,
             arg("-Theme"),
-            &keys,
-            arg("-Wallpaper"),
+            Some(&keys),
+            has("-Wallpaper").then(|| arg("-Wallpaper")),
             has("-Restore"),
             has("-Preinstall"),
             |s| println!("{s}"),

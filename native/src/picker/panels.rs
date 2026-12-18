@@ -1,0 +1,319 @@
+use super::*;
+
+#[derive(Clone, Copy, PartialEq)]
+pub(super) enum Panel {
+    Health,
+    History,
+    Manage,
+    Restore,
+    Undo,
+    Change(usize, bool),
+}
+
+fn screen_size(space: Vec2, aspect: f32) -> Vec2 {
+    let h = space.y.min(space.x / aspect);
+    Vec2::new(h * aspect, h)
+}
+
+impl Picker {
+    pub(super) fn jump(&mut self, name: &str) {
+        self.search.clear();
+        self.stars = false;
+        self.select(
+            self.list
+                .iter()
+                .position(|t| t["name"] == name)
+                .unwrap_or(0),
+        );
+        self.first = true;
+    }
+    pub(super) fn load_apps(&mut self, keys: &Value) {
+        if let Some(keys) = keys.as_array() {
+            for (d, _, on) in &mut self.defs {
+                *on = keys.contains(&d["key"]);
+            }
+        }
+    }
+    pub(super) fn samples(&mut self, ui: &mut egui::Ui, width: f32, height: f32) {
+        let t = &self.list[self.idx];
+        let monitor = ui
+            .input(|i| i.viewport().monitor_size)
+            .unwrap_or(Vec2::new(16., 9.));
+        let (rect, _) = ui.allocate_exact_size(Vec2::new(width, height), egui::Sense::hover());
+        let split = rect.left() + width * 0.57;
+        let left = egui::Rect::from_min_max(rect.min, egui::pos2(split - 6., rect.bottom()));
+        let screen = egui::Rect::from_center_size(
+            left.center(),
+            screen_size(left.size(), monitor.x / monitor.y),
+        );
+        let paint = ui.painter_at(screen);
+        paint.rect_filled(screen, 0., color(t, "background"));
+        if let Some(tex) = &self.texture {
+            let size = tex.resolution_vec2();
+            let fill = size * (screen.width() / size.x).max(screen.height() / size.y);
+            paint.image(
+                tex.id(),
+                egui::Rect::from_center_size(screen.center(), fill),
+                egui::Rect::from_min_max(egui::Pos2::ZERO, egui::pos2(1., 1.)),
+                Color32::WHITE,
+            );
+        } else {
+            paint.text(
+                screen.center(),
+                egui::Align2::CENTER_CENTER,
+                if self.wall == 1 {
+                    "Keep wallpaper"
+                } else if self.pending.is_some() || self.preview_due.is_some() {
+                    "Loading…"
+                } else {
+                    "No wallpaper preview"
+                },
+                egui::FontId::proportional(13.),
+                color(t, "foreground"),
+            );
+        }
+        let right = egui::Rect::from_min_max(egui::pos2(split + 6., rect.top()), rect.max);
+        let mut ui = ui.new_child(egui::UiBuilder::new().max_rect(right));
+        ui.horizontal(|ui| {
+            ui.selectable_value(&mut self.example, false, "Terminal");
+            ui.selectable_value(&mut self.example, true, "VS Code");
+        });
+        let r = ui.available_rect_before_wrap();
+        let paint = ui.painter_at(r);
+        paint.rect_filled(r, 5., color(t, "background"));
+        let line = format!("3        \"{}\";", t["accent"].as_str().unwrap());
+        let lines = if self.example {
+            [
+                ("1  fn main() {", "blue"),
+                ("2    let accent =", "foreground"),
+                (line.as_str(), "green"),
+                ("4  }", "magenta"),
+            ]
+        } else {
+            [
+                ("PS ~> git status", "accent"),
+                ("On branch main", "foreground"),
+                ("Changes to commit", "yellow"),
+                ("  added: theme.toml", "green"),
+            ]
+        };
+        for (i, (text, key)) in lines.iter().enumerate() {
+            paint.text(
+                r.min + Vec2::new(10., 11. + i as f32 * 21.),
+                egui::Align2::LEFT_TOP,
+                *text,
+                egui::FontId::proportional(13.),
+                color(t, key),
+            );
+        }
+        ui.interact(r, ui.scope_id().with("sample"), egui::Sense::hover())
+            .on_hover_text(
+                "Palette preview. Editor extensions and fonts can change the final appearance.",
+            );
+    }
+    pub(super) fn open_panel(&mut self, panel: Panel) {
+        match prefs(data_dir().join("picker.json")) {
+            Ok(p) => self.state = p,
+            Err(e) => {
+                self.status = e.to_string();
+                return;
+            }
+        }
+        if panel == Panel::Health {
+            for (d, found, _) in &mut self.defs {
+                *found = detected(d);
+            }
+        }
+        self.panel = Some(panel);
+    }
+    pub(super) fn show_panel(&mut self, ui: &mut egui::Ui) {
+        let Some(panel) = self.panel else { return };
+        let height = ui.ctx().content_rect().height() * 0.61;
+        let modal = egui::Modal::new(egui::Id::unique("library")).show(ui.ctx(), |ui| {
+            ui.set_width(620.);
+            ui.horizontal(|ui| {
+                ui.heading(match panel {
+                    Panel::Health => "Integration health",
+                    Panel::History => "Recent themes",
+                    Panel::Manage => "Theme manager",
+                    Panel::Restore => "Restore originals?",
+                    Panel::Undo => "Undo last change?",
+                    Panel::Change(_, true) => "Remove theme?",
+                    Panel::Change(_, false) => "Update or reinstall theme?",
+                });
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if ui.button("Close").clicked() {
+                        ui.close();
+                    }
+                });
+            });
+            ui.separator();
+            match panel {
+                Panel::Health => {
+                    let found = self.defs.iter().filter(|d| d.1).count();
+                    let failed = self.defs.iter().filter(|d| self.state["health"][d.0["key"].as_str().unwrap()]["status"] == "error").count();
+                    ui.label(format!("{found} of {} detected    ·    {failed} errors    ·    Last reported result per app", self.defs.len()));
+                    ui.weak("A successful run can skip an unavailable app. Check the notes for restart instructions.");
+                    egui::ScrollArea::vertical().id_salt("health").max_height(height).show(ui, |ui| {
+                        for (d, found, _) in &self.defs {
+                            let result = &self.state["health"][d["key"].as_str().unwrap()];
+                            ui.horizontal(|ui| {
+                                ui.strong(d["label"].as_str().unwrap());
+                                ui.weak(if *found { "Detected" } else { "Not detected" });
+                                match result["status"].as_str() {
+                                    Some("error") => ui.colored_label(Color32::LIGHT_RED, "Failed"),
+                                    Some("ok") => ui.colored_label(Color32::LIGHT_GREEN, format!("Completed · {}", result["message"].as_str().unwrap_or_default())),
+                                    _ => ui.weak("No result yet"),
+                                };
+                            });
+                            if result["status"] == "error" {
+                                ui.label(result["message"].as_str().unwrap_or_default());
+                            }
+                            if let Some(note) = d["note"].as_str() {
+                                ui.weak(note);
+                            }
+                            ui.separator();
+                        }
+                    });
+                }
+                Panel::History => {
+                    ui.label("Load a theme, its wallpaper and the apps that succeeded. Apply when ready.");
+                    let rows = self.state["history"].as_array().cloned().unwrap_or_default();
+                    if rows.is_empty() {
+                        ui.weak("Your next theme change will appear here.");
+                    }
+                    egui::ScrollArea::vertical().id_salt("recent").max_height(height).show(ui, |ui| {
+                        for row in rows {
+                            let name = row["theme"].as_str().unwrap_or_default();
+                            ui.horizontal(|ui| {
+                                let installed = self.list.iter().any(|t| t["name"] == name);
+                                if ui.add_enabled(installed, egui::Button::new(if installed { "Load" } else { "Unavailable" })).clicked() {
+                                    self.jump(name);
+                                    self.load_apps(&row["apps"]);
+                                    self.choose_wall(row["wallpaper"].as_str().unwrap_or_default());
+                                    ui.close();
+                                }
+                                ui.strong(name);
+                                ui.weak(format!(
+                                    "{}  {}    ·    {} apps",
+                                    row["date"].as_str().unwrap_or_default(),
+                                    row["time"].as_str().unwrap_or_default(),
+                                    row["apps"].as_array().map_or(0, Vec::len)
+                                ));
+                            });
+                        }
+                    });
+                }
+                Panel::Manage => {
+                    let mut only=self.favorites["$random"]==true;
+                    if ui.checkbox(&mut only,"Tray and daily random themes use favorites only").changed(){
+                        self.favorites["$random"]=json!(only);
+                        if let Err(e)=write(data_dir().join("favorites.json"),self.favorites.to_string()){
+                            self.favorites["$random"]=json!(!only);self.status=e.to_string();
+                        }
+                    }
+                    ui.label("Themes installed with this version can be updated or removed. Bundled themes and older installs are protected.");
+                    egui::ScrollArea::vertical().id_salt("manage").max_height(height).show(ui, |ui| {
+                        let mut count = 0;
+                        for (i, t) in self.list.iter().enumerate().filter(|(_, t)| t["managed"] == true) {
+                            count += 1;
+                            ui.horizontal(|ui| {
+                                ui.strong(t["displayName"].as_str().unwrap());
+                                if ui.button("Update / reinstall").clicked() {
+                                    self.panel = Some(Panel::Change(i, false));
+                                }
+                                if ui.button("Remove").clicked() {
+                                    self.panel = Some(Panel::Change(i, true));
+                                }
+                            });
+                            ui.weak(t["source"].as_str().unwrap_or_default());
+                            ui.separator();
+                        }
+                        if count == 0 {
+                            ui.weak("No managed themes yet. Use Install theme to add a trusted GitHub repository.");
+                        }
+                    });
+                }
+                Panel::Change(i, remove) => {
+                    let t = &self.list[i];
+                    let name = t["name"].as_str().unwrap().to_string();
+                    ui.strong(&name);
+                    ui.label(t["source"].as_str().unwrap_or_default());
+                    ui.label("The current folder will be saved in theme-backups. Active themes and themes needed for undo are protected.");
+                    if !remove {
+                        ui.label("Only continue if you trust this source. Themes can run Lua and install editor extensions.");
+                    }
+                    if ui.button(if remove { "Remove theme" } else { "Download and replace" }).clicked() {
+                        let root = self.root.clone();
+                        self.reload = true;
+                        self.logs.clear();
+                        self.status = "Updating library…".into();
+                        self.job = Some(thread::spawn(move || if remove { community::remove(&root, &name) } else { community::refresh(&root, &name) }));
+                        ui.close();
+                    }
+                }
+                Panel::Restore | Panel::Undo => {
+                    let undo = panel == Panel::Undo;
+                    let names = self
+                        .defs
+                        .iter()
+                        .filter(|(d, _, on)| {
+                            if undo {
+                                self.state["undo"]["targets"].get(d["key"].as_str().unwrap()).is_some()
+                            } else {
+                                *on
+                            }
+                        })
+                        .map(|(d, _, _)| d["label"].as_str().unwrap())
+                        .collect::<Vec<_>>();
+                    if names.is_empty() {
+                        ui.label("No recorded change to undo yet.");
+                        return;
+                    }
+                    ui.label(if undo {
+                        "Return these apps to their previous themes. Apps without a recorded theme use their original settings."
+                    } else {
+                        "Replace the selected apps’ current settings with their saved originals."
+                    });
+                    ui.strong(names.join(", "));
+                    ui.label("Some apps may close or restart. Save your work first.");
+                    ui.horizontal(|ui| {
+                        if ui.button("Cancel").clicked() {
+                            ui.close();
+                        }
+                        if ui.button(if undo { "Undo change" } else { "Restore selected apps" }).clicked() {
+                            self.apply(!undo, undo);
+                            ui.close();
+                        }
+                    });
+                }
+            }
+        });
+        if modal.should_close() {
+            self.panel = None;
+        }
+    }
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn tabs_and_favorites_filter_selection() {
+        let a = json!({"name":"nord","displayName":"Nord","section":"omarchy"});
+        let b = json!({"name":"aura","displayName":"Aura","section":"non-omarchy"});
+        let f = json!({"aura":true});
+        assert!(!visible(&a, "", true, false, &f));
+        assert!(visible(&b, "", true, false, &f));
+        assert!(visible(&a, "nor", true, false, &f));
+        assert!(!visible(&a, "nor", true, true, &f));
+        assert!(visible(&b, "", false, true, &f));
+    }
+    #[test]
+    fn preview_matches_monitor() {
+        for aspect in [1.6, 16. / 9., 0.5625, 3.5] {
+            let size = screen_size(Vec2::new(510., 200.), aspect);
+            assert!((size.x / size.y - aspect).abs() < 0.001);
+            assert!(size.x <= 510.01 && size.y <= 200.01);
+        }
+    }
+}

@@ -1051,6 +1051,28 @@ mod tests {
     }
 
     #[test]
+    fn bundled_browser_colors_are_valid_for_chrome_and_edge() -> Result<()> {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
+        let tmp = tempfile::tempdir()?;
+        let mut c = fixture(tmp.path());
+        c.root = root.into();
+        for t in crate::themes(root)? {
+            c.t = t;
+            let color = browser_color(&c)?;
+            assert_eq!(color.len(), 7);
+            assert!(color.starts_with('#') && color[1..].bytes().all(|b| b.is_ascii_hexdigit()));
+        }
+        for key in ["chrome", "edge"] {
+            assert!(
+                BROWSERS
+                    .iter()
+                    .any(|(app, path, _)| *app == key && path.to_lowercase().ends_with(key))
+            );
+        }
+        Ok(())
+    }
+
+    #[test]
     fn browser_rgb_override_rejects_invalid_channels() -> Result<()> {
         let tmp = tempfile::tempdir()?;
         let c = fixture(tmp.path());

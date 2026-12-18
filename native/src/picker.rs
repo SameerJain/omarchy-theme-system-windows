@@ -56,10 +56,27 @@ fn wallpapers(dir: PathBuf) -> Vec<PathBuf> {
             )
         })
         .collect();
-    files.sort();
+    files.sort_by_cached_key(|p| p.to_string_lossy().to_lowercase());
     files
 }
+mod panels;
+use panels::Panel;
+fn visible(t: &Value, q: &str, fan: bool, stars: bool, favs: &Value) -> bool {
+    matches(t, q)
+        && if stars {
+            favs[t["name"].as_str().unwrap()] == true
+        } else {
+            !q.is_empty() || (t["section"] == "non-omarchy") == fan
+        }
+}
 struct Picker {
+    state: Value,
+    favorites: Value,
+    stars: bool,
+    panel: Option<Panel>,
+    reload: bool,
+    example: bool,
+    theme_walls: usize,
     root: PathBuf,
     list: Vec<Value>,
     idx: usize,
@@ -74,6 +91,7 @@ struct Picker {
     walls: Vec<PathBuf>,
     wall: usize,
     texture: Option<egui::TextureHandle>,
+    preview_due: Option<std::time::Instant>,
     pending: Option<mpsc::Receiver<Result<egui::ColorImage>>>,
     job: Option<thread::JoinHandle<Result<String>>>,
     progress: Option<mpsc::Receiver<String>>,
@@ -94,15 +112,38 @@ impl Picker {
         if self.walls.is_empty() && dir.join("preview.png").exists() {
             self.walls.push(dir.join("preview.png"))
         }
+        self.theme_walls = self.walls.len();
         self.walls.extend(wallpapers(
             PathBuf::from(env::var_os("USERPROFILE").unwrap()).join("Pictures"),
         ));
+        self.choose_wall(&history::wallpaper(
+            &self.state,
+            self.list[i]["name"].as_str().unwrap(),
+        ));
+    }
+    fn choose_wall(&mut self, w: &str) {
+        self.custom.clear();
+        self.wall = if w.eq_ignore_ascii_case("keep") {
+            1
+        } else if !w.is_empty() && Path::new(w).is_file() {
+            if let Some(i) = self.walls.iter().position(|p| p == Path::new(w)) {
+                i + 2
+            } else {
+                self.custom = w.into();
+                0
+            }
+        } else {
+            0
+        };
         self.preview()
     }
     fn preview(&mut self) {
         self.texture = None;
-        self.pending = None;
-        if self.wall == 1 {
+        self.preview_due = Some(std::time::Instant::now() + Duration::from_millis(70));
+    }
+    fn decode(&mut self) {
+        self.preview_due = None;
+        if self.wall == 1 || (self.wall == 0 && self.custom.is_empty() && self.theme_walls == 0) {
             return;
         }
         let path = if !self.custom.is_empty() {
@@ -115,7 +156,6 @@ impl Picker {
         let (tx, rx) = mpsc::channel();
         self.pending = Some(rx);
         thread::spawn(move || {
-            thread::sleep(Duration::from_millis(60));
             let _ = tx.send((|| {
                 let im = image::open(path)?.thumbnail(1200, 650).to_rgba8();
                 Ok(egui::ColorImage::from_rgba_unmultiplied(
@@ -125,7 +165,7 @@ impl Picker {
             })());
         });
     }
-    fn apply(&mut self, restore: bool) {
+    fn apply(&mut self, restore: bool, undo: bool) {
         let keys: Vec<_> = self
             .defs
             .iter()
@@ -141,11 +181,24 @@ impl Picker {
         };
         let (tx, rx) = mpsc::channel();
         self.progress = Some(rx);
+        let expected = undo.then(|| self.state["undo"].clone());
         self.logs.clear();
         self.job = Some(thread::spawn(move || {
-            apply(&root, &name, &keys, &wall, restore, false, |s| {
+            let report = |s: &str| {
                 let _ = tx.send(s.to_owned());
-            })?;
+            };
+            if undo {
+                return history::undo(&root, expected, report);
+            }
+            change(
+                &root,
+                &name,
+                Some(&keys),
+                Some(&wall),
+                restore,
+                false,
+                report,
+            )?;
             Ok(if restore {
                 "Restore finished".into()
             } else {
@@ -164,20 +217,35 @@ impl Picker {
         write(path, p.to_string())
     }
     fn poll(&mut self, ui: &egui::Ui) {
-        if let Some(rx) = &self.pending
-            && let Ok(im) = rx.try_recv()
-        {
-            match im {
-                Ok(im) => {
-                    self.texture = Some(ui.ctx().load_texture("wallpaper", im, Default::default()))
+        if let Some(rx) = &self.pending {
+            match rx.try_recv() {
+                Err(mpsc::TryRecvError::Empty) => {}
+                result => {
+                    self.pending = None;
+                    if self.preview_due.is_none() {
+                        match result
+                            .unwrap_or_else(|_| Err(anyhow::anyhow!("Image decoder stopped")))
+                        {
+                            Ok(im) => {
+                                self.texture =
+                                    Some(ui.ctx().load_texture("wallpaper", im, Default::default()))
+                            }
+                            Err(e) => self.status = format!("Preview unavailable · {e}"),
+                        }
+                    }
                 }
-                Err(e) => self.status = format!("Preview unavailable · {e}"),
             }
-            self.pending = None;
+        }
+        if self.pending.is_none()
+            && self
+                .preview_due
+                .is_some_and(|time| time <= std::time::Instant::now())
+        {
+            self.decode();
         }
         if let Some(rx) = &self.progress {
             for s in rx.try_iter() {
-                self.status = format!("Processing {s}…");
+                self.status = s.clone();
                 self.logs.push_str(&format!("{s}\n"))
             }
         }
@@ -188,22 +256,27 @@ impl Picker {
                 .unwrap()
                 .join()
                 .unwrap_or_else(|_| Err(anyhow::anyhow!("Worker stopped")));
-            self.status = match result {
-                Ok(msg) => {
-                    if msg.starts_with("Installed ")
-                        && let Ok(list) = themes(&self.root)
-                    {
-                        self.list = list;
-                        self.search.clear();
-                        self.select(
-                            self.list
-                                .iter()
-                                .position(|t| t["name"] == &msg[10..])
-                                .unwrap_or(0),
-                        )
-                    }
-                    msg
+            if let Some(rx) = self.progress.take() {
+                for s in rx.try_iter() {
+                    self.logs.push_str(&format!("{s}\n"));
                 }
+            }
+            self.status = match result.and_then(|msg| {
+                self.state = prefs(data_dir().join("picker.json"))?;
+                if self.reload {
+                    let name = msg
+                        .strip_prefix("Installed ")
+                        .unwrap_or_else(|| self.list[self.idx]["name"].as_str().unwrap())
+                        .to_owned();
+                    self.list = themes(&self.root)?;
+                    self.jump(&name);
+                } else if msg.starts_with("Undid") {
+                    self.jump(&selected(&self.state).to_owned());
+                    self.load_apps(&self.state["apps"].clone());
+                }
+                Ok(msg)
+            }) {
+                Ok(msg) => msg,
                 Err(e) => {
                     self.logs.push_str(&format!("{e:#}"));
                     format!("{e:#}")
@@ -214,7 +287,11 @@ impl Picker {
                 }
             };
         }
-        if self.job.is_some() || self.pending.is_some() || self.smoke {
+        if self.job.is_none() {
+            self.reload = false;
+        }
+        if self.job.is_some() || self.pending.is_some() || self.preview_due.is_some() || self.smoke
+        {
             ui.ctx().request_repaint_after(Duration::from_millis(50))
         }
     }
@@ -225,7 +302,12 @@ impl eframe::App for Picker {
         if self.job.is_some() && ui.input(|i| i.viewport().close_requested()) {
             ui.send_viewport_cmd(egui::ViewportCommand::CancelClose);
         }
-        if self.smoke && !self.first && self.pending.is_none() {
+        if self.smoke
+            && !self.first
+            && self.pending.is_none()
+            && self.preview_due.is_none()
+            && ui.ctx().cumulative_frame_nr() > 3
+        {
             if let Some(path) = env::var_os("OMARCHY_SCREENSHOT") {
                 self.smoke = false;
                 let ctx = ui.ctx().clone();
@@ -246,11 +328,7 @@ impl eframe::App for Picker {
             }
         }
         egui::CentralPanel::default()
-            .frame(
-                egui::Frame::new()
-                    .fill(Color32::from_rgb(22, 25, 33))
-                    .inner_margin(18),
-            )
+            .frame(egui::Frame::new().fill(Color32::from_rgb(22, 25, 33)).inner_margin(18))
             .show(ui, |ui| {
                 ui.spacing_mut().item_spacing = Vec2::new(10., 9.);
                 ui.spacing_mut().interact_size.y = 28.;
@@ -258,17 +336,9 @@ impl eframe::App for Picker {
                     ui.heading("Omarchy");
                     ui.weak(env!("CARGO_PKG_VERSION"));
                     ui.separator();
-                    if ui
-                        .checkbox(&mut self.daily, "New random theme every day")
-                        .changed()
-                    {
+                    if ui.checkbox(&mut self.daily, "New random theme every day").changed() {
                         self.status = match self.save_daily() {
-                            Ok(()) => if self.daily {
-                                "Daily changes start tomorrow"
-                            } else {
-                                "Daily changes off"
-                            }
-                            .into(),
+                            Ok(()) => if self.daily { "Daily changes start tomorrow" } else { "Daily changes off" }.into(),
                             Err(e) => {
                                 self.daily = !self.daily;
                                 e.to_string()
@@ -276,31 +346,33 @@ impl eframe::App for Picker {
                         }
                     }
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if ui
-                            .add_enabled(self.job.is_none(), egui::Button::new("Update"))
-                            .clicked()
-                        {
+                        if ui.add_enabled(self.job.is_none(), egui::Button::new("Update")).clicked() {
                             let root = self.root.clone();
+                            self.logs.clear();
                             self.status = "Checking GitHub…".into();
                             self.job = Some(thread::spawn(move || updates::update(&root)))
                         }
-                        ui.menu_button("Install theme", |ui| {
-                            ui.label("Only install themes from repositories you trust.");
+                        for (label, panel) in [("Manage", Panel::Manage), ("History", Panel::History), ("Health", Panel::Health)] {
+                            if ui.add_enabled(self.job.is_none(), egui::Button::new(label)).clicked() {
+                                self.open_panel(panel)
+                            }
+                        }
+                        let menu = egui::Popup::menu(&ui.button("Install theme")).close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside);
+                        menu.show(|ui| {
+                            ui.label("Trust the source first. Themes can run Lua and install editor extensions.");
                             ui.add(
                                 egui::TextEdit::singleline(&mut self.url)
                                     .align(egui::Align2::LEFT_CENTER)
                                     .hint_text("https://github.com/owner/theme")
                                     .desired_width(300.),
                             );
-                            if ui
-                                .add_enabled(self.job.is_none(), egui::Button::new("Install"))
-                                .clicked()
-                            {
+                            if ui.add_enabled(self.job.is_none(), egui::Button::new("Install")).clicked() {
                                 let root = self.root.clone();
                                 let url = self.url.clone();
+                                self.logs.clear();
+                                self.reload = true;
                                 self.status = "Downloading theme…".into();
-                                self.job =
-                                    Some(thread::spawn(move || updates::install(&root, &url)));
+                                self.job = Some(thread::spawn(move || community::install(&root, &url)));
                                 ui.close()
                             }
                         });
@@ -314,251 +386,166 @@ impl eframe::App for Picker {
                 let prior = self.wall;
                 let mut custom_changed = false;
                 ui.horizontal_top(|ui| {
-                    ui.allocate_ui_with_layout(
-                        Vec2::new(225., height),
-                        egui::Layout::top_down(egui::Align::Min),
-                        |ui| {
-                            let field = ui.add(
-                                egui::TextEdit::singleline(&mut self.search)
-                                    .align(egui::Align2::LEFT_CENTER)
-                                    .hint_text("Search themes")
-                                    .desired_width(220.),
-                            );
-                            enter =
-                                field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
-                            if self.first {
-                                field.request_focus();
-                                self.first = false
-                            }
-                            let q = self.search.trim().to_lowercase();
-                            ui.horizontal(|ui| {
-                                for (fan, label) in [(false, "Omarchy"), (true, "Non-Omarchy")] {
-                                    let n = self
-                                        .list
-                                        .iter()
-                                        .filter(|t| (t["section"] == "non-omarchy") == fan)
-                                        .count();
-                                    ui.selectable_value(&mut self.fan, fan, format!("{label} {n}"));
-                                }
-                            });
-                            // A search covers both sections.
-                            let mut ids: Vec<usize> = self
-                                .list
-                                .iter()
-                                .enumerate()
-                                .filter(|(_, t)| {
-                                    matches(t, &q)
-                                        && (!q.is_empty()
-                                            || (t["section"] == "non-omarchy") == self.fan)
-                                })
-                                .map(|(i, _)| i)
-                                .collect();
-                            ids.sort_by_key(|i| self.list[*i]["section"] == "non-omarchy");
-                            if field.changed() && !ids.contains(&self.idx) {
-                                next = ids.first().copied()
-                            }
-                            if ids.is_empty() {
-                                ui.label("No matching themes");
-                            } else if field.has_focus() || ui.memory(|m| m.focused().is_none()) {
-                                let pos = ids.iter().position(|i| *i == self.idx).unwrap_or(0);
-                                if ui.input(|i| i.key_pressed(egui::Key::ArrowDown)) {
-                                    next = Some(ids[(pos + 1) % ids.len()])
-                                }
-                                if ui.input(|i| i.key_pressed(egui::Key::ArrowUp)) {
-                                    next = Some(ids[(pos + ids.len() - 1) % ids.len()])
+                    ui.allocate_ui_with_layout(Vec2::new(225., height), egui::Layout::top_down(egui::Align::Min), |ui| {
+                        let field = ui.add(
+                            egui::TextEdit::singleline(&mut self.search)
+                                .align(egui::Align2::LEFT_CENTER)
+                                .hint_text("Search themes")
+                                .desired_width(220.),
+                        );
+                        enter = field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+                        if self.first {
+                            field.request_focus();
+                            self.first = false
+                        }
+
+                        ui.horizontal(|ui| {
+                            for (fan, label) in [(false, "Omarchy"), (true, "Non-Omarchy")] {
+                                let n = self.list.iter().filter(|t| (t["section"] == "non-omarchy") == fan).count();
+                                if ui.selectable_label(!self.stars && self.fan == fan, format!("{label} {n}")).clicked() {
+                                    self.fan = fan;
+                                    self.stars = false;
+                                    self.search.clear();
                                 }
                             }
-                            egui::ScrollArea::vertical()
-                                .id_salt(("themes", self.fan))
-                                .max_height(height - 78.)
-                                .show(ui, |ui| {
-                                    let mut last = None;
-                                    for i in ids {
-                                        let t = &self.list[i];
-                                        let fan = t["section"] == "non-omarchy";
-                                        if !q.is_empty() && last != Some(fan) {
-                                            ui.strong(if fan { "Non-Omarchy" } else { "Omarchy" });
-                                            last = Some(fan)
-                                        }
-                                        ui.horizontal(|ui| {
-                                            let (rect, _) = ui.allocate_exact_size(
-                                                Vec2::new(32., 16.),
-                                                egui::Sense::hover(),
-                                            );
-                                            for (j, k) in ["background", "accent", "green", "red"]
-                                                .iter()
-                                                .enumerate()
-                                            {
-                                                ui.painter().rect_filled(
-                                                    egui::Rect::from_min_size(
-                                                        rect.min + Vec2::new(j as f32 * 8., 0.),
-                                                        Vec2::new(8., 16.),
-                                                    ),
-                                                    1.,
-                                                    color(t, k),
-                                                );
-                                            }
-                                            let r = ui.selectable_label(
-                                                i == self.idx,
-                                                t["displayName"].as_str().unwrap(),
-                                            );
-                                            if r.clicked() {
-                                                next = Some(i)
-                                            }
-                                            if next == Some(i) || initial && self.idx == i {
-                                                r.scroll_to_me(None)
-                                            }
-                                        });
-                                    }
-                                });
-                        },
-                    );
-                    if let Some(i) = next {
-                        self.select(i)
-                    }
-                    let t = &self.list[self.idx];
-                    let width = ui.available_width();
-                    ui.allocate_ui_with_layout(
-                        Vec2::new(width, height),
-                        egui::Layout::top_down(egui::Align::Min),
-                        |ui| {
-                            ui.horizontal(|ui| {
-                                ui.heading(t["displayName"].as_str().unwrap());
-                                if ui.button("Random").clicked() {
-                                    next = (0..self.list.len())
-                                        .filter(|i| {
-                                            *i != self.idx
-                                                && matches(
-                                                    &self.list[*i],
-                                                    &self.search.to_lowercase(),
-                                                )
-                                        })
-                                        .collect::<Vec<_>>()
-                                        .choose(&mut rand::thread_rng())
-                                        .copied()
-                                }
-                            });
-                            let (rect, _) = ui.allocate_exact_size(
-                                Vec2::new(width, height * 0.39),
-                                egui::Sense::hover(),
-                            );
-                            let paint = ui.painter_at(rect);
-                            paint.rect_filled(rect, 8., color(t, "background"));
-                            if let Some(tex) = &self.texture {
-                                let size = tex.resolution_vec2();
-                                let size =
-                                    size * (rect.width() / size.x).max(rect.height() / size.y);
-                                paint.image(
-                                    tex.id(),
-                                    egui::Rect::from_center_size(rect.center(), size),
-                                    egui::Rect::from_min_max(egui::Pos2::ZERO, egui::pos2(1., 1.)),
-                                    Color32::WHITE,
-                                );
-                            }
-                            let card = egui::Rect::from_min_size(
-                                rect.left_bottom() + Vec2::new(14., -100.),
-                                Vec2::new(260., 86.),
-                            );
-                            paint.rect_filled(card, 6., color(t, "background"));
-                            for (i, (txt, k)) in [
-                                ("~  omarchy", "green"),
-                                (t["name"].as_str().unwrap(), "foreground"),
-                                (t["accent"].as_str().unwrap(), "accent"),
-                            ]
+                        });
+                        let count = self.list.iter().filter(|t| self.favorites[t["name"].as_str().unwrap()] == true).count();
+                        if ui.selectable_label(self.stars, format!("★ Favorites  {count}")).clicked() {
+                            self.stars = true;
+                            self.search.clear();
+                        }
+                        let q = self.search.trim().to_lowercase();
+                        let mut ids: Vec<usize> = self
+                            .list
                             .iter()
                             .enumerate()
-                            {
-                                paint.text(
-                                    card.min + Vec2::new(12., 10. + i as f32 * 22.),
-                                    egui::Align2::LEFT_TOP,
-                                    txt,
-                                    egui::FontId::monospace(14.),
-                                    color(t, k),
-                                );
+                            .filter(|(_, t)| visible(t, &q, self.fan, self.stars, &self.favorites))
+                            .map(|(i, _)| i)
+                            .collect();
+                        ids.sort_by_key(|i| self.list[*i]["section"] == "non-omarchy");
+                        if !ids.contains(&self.idx) {
+                            next = ids.first().copied()
+                        }
+                        if ids.is_empty() {
+                            ui.label(if self.stars && count == 0 { "Star a theme to save it here." } else { "No matching themes" });
+                        } else if self.panel.is_none() && (field.has_focus() || ui.memory(|m| m.focused().is_none())) {
+                            let pos = ids.iter().position(|i| *i == self.idx).unwrap_or(0);
+                            if ui.input(|i| i.key_pressed(egui::Key::ArrowDown)) {
+                                next = Some(ids[(pos + 1) % ids.len()])
                             }
-                            let before = self.wall;
-                            ui.horizontal(|ui| {
-                                egui::ComboBox::from_id_salt("wallpaper")
-                                    .width(200.)
-                                    .selected_text(match self.wall {
-                                        0 => "Theme wallpaper".into(),
-                                        1 => "Keep wallpaper".into(),
-                                        i => self.walls[i - 2]
-                                            .file_name()
-                                            .unwrap()
-                                            .to_string_lossy()
-                                            .into_owned(),
-                                    })
-                                    .show_ui(ui, |ui| {
-                                        ui.selectable_value(&mut self.wall, 0, "Theme wallpaper");
-                                        ui.selectable_value(&mut self.wall, 1, "Keep wallpaper");
-                                        for (i, p) in self.walls.iter().enumerate() {
-                                            ui.selectable_value(
-                                                &mut self.wall,
-                                                i + 2,
-                                                p.file_name().unwrap().to_string_lossy(),
-                                            );
-                                        }
-                                    });
-                                custom_changed = ui
-                                    .add(
-                                        egui::TextEdit::singleline(&mut self.custom)
-                                            .align(egui::Align2::LEFT_CENTER)
-                                            .hint_text("Custom image path"),
-                                    )
-                                    .changed();
-                            });
-                            if self.wall != before {
-                                self.custom.clear()
+                            if ui.input(|i| i.key_pressed(egui::Key::ArrowUp)) {
+                                next = Some(ids[(pos + ids.len() - 1) % ids.len()])
                             }
-                            ui.horizontal(|ui| {
-                                ui.strong(format!(
-                                    "{} apps selected",
-                                    self.defs.iter().filter(|a| a.2).count()
-                                ));
-                                if ui.button("Select detected").clicked() {
-                                    for (_, found, on) in &mut self.defs {
-                                        *on = *found
-                                    }
+                        }
+                        egui::ScrollArea::vertical().id_salt(("themes", self.fan, self.stars)).max_height(height - 117.).show(ui, |ui| {
+                            let mut last = None;
+                            for i in ids {
+                                let t = &self.list[i];
+                                let fan = t["section"] == "non-omarchy";
+                                if !q.is_empty() && last != Some(fan) {
+                                    ui.strong(if fan { "Non-Omarchy" } else { "Omarchy" });
+                                    last = Some(fan)
                                 }
-                                if ui.button("Clear").clicked() {
-                                    for a in &mut self.defs {
-                                        a.2 = false
+                                ui.horizontal(|ui| {
+                                    let (rect, _) = ui.allocate_exact_size(Vec2::new(32., 16.), egui::Sense::hover());
+                                    for (j, k) in ["background", "accent", "green", "red"].iter().enumerate() {
+                                        ui.painter()
+                                            .rect_filled(egui::Rect::from_min_size(rect.min + Vec2::new(j as f32 * 8., 0.), Vec2::new(8., 16.)), 1., color(t, k));
                                     }
-                                }
-                            });
-                            egui::ScrollArea::vertical()
-                                .id_salt("apps")
-                                .max_height(height * 0.61 - 165.)
-                                .show(ui, |ui| {
-                                    let cols = (width / 190.).floor().max(1.) as usize;
-                                    for row in self.defs.chunks_mut(cols) {
-                                        ui.columns(cols, |uis| {
-                                            for (ui, (d, found, on)) in uis.iter_mut().zip(row) {
-                                                let label = d["label"].as_str().unwrap();
-                                                ui.checkbox(
-                                                    on,
-                                                    if *found {
-                                                        label.into()
-                                                    } else {
-                                                        RichText::new(label).weak()
-                                                    },
-                                                )
-                                                .on_hover_text(format!(
-                                                    "{} {}",
-                                                    if *found {
-                                                        "Detected."
-                                                    } else {
-                                                        "Not detected."
-                                                    },
-                                                    d["note"].as_str().unwrap_or("")
-                                                ));
-                                            }
-                                        })
+                                    let r = ui.selectable_label(i == self.idx, t["displayName"].as_str().unwrap());
+                                    if r.clicked() {
+                                        next = Some(i)
+                                    }
+                                    if next == Some(i) || initial && self.idx == i {
+                                        r.scroll_to_me(None)
                                     }
                                 });
-                        },
-                    );
+                            }
+                        });
+                    });
+                    if let Some(i) = next.take() {
+                        self.select(i)
+                    }
+
+                    let width = ui.available_width();
+                    ui.allocate_ui_with_layout(Vec2::new(width, height), egui::Layout::top_down(egui::Align::Min), |ui| {
+                        ui.horizontal(|ui| {
+                            let t = &self.list[self.idx];
+                            let name = t["name"].as_str().unwrap();
+                            let fav = self.favorites[name] == true;
+                            if ui.selectable_label(fav, if fav { "★ Starred" } else { "☆ Favorite" }).clicked() {
+                                self.favorites[name] = json!(!fav);
+                                if let Err(e) = write(data_dir().join("favorites.json"), self.favorites.to_string()) {
+                                    self.favorites[name] = json!(fav);
+                                    self.status = e.to_string();
+                                }
+                            }
+                            let q = self.search.trim().to_lowercase();
+                            if ui.button("Random").on_hover_text("Choose from the visible themes").clicked() {
+                                next = (0..self.list.len())
+                                    .filter(|i| *i != self.idx && visible(&self.list[*i], &q, self.fan, self.stars, &self.favorites))
+                                    .collect::<Vec<_>>()
+                                    .choose(&mut rand::thread_rng())
+                                    .copied();
+                                if next.is_none() {
+                                    self.status = "No other matching theme".into();
+                                }
+                            }
+                            ui.add(egui::Label::new(RichText::new(t["displayName"].as_str().unwrap()).heading()).truncate());
+                        });
+                        self.samples(ui, width, height * 0.39);
+                        let before = self.wall;
+                        ui.horizontal(|ui| {
+                            egui::ComboBox::from_id_salt("wallpaper")
+                                .width(200.)
+                                .selected_text(match self.wall {
+                                    0 => "Theme wallpaper".into(),
+                                    1 => "Keep wallpaper".into(),
+                                    i => self.walls[i - 2].file_name().unwrap().to_string_lossy().into_owned(),
+                                })
+                                .show_ui(ui, |ui| {
+                                    ui.selectable_value(&mut self.wall, 0, "Theme wallpaper");
+                                    ui.selectable_value(&mut self.wall, 1, "Keep wallpaper");
+                                    for (i, p) in self.walls.iter().enumerate() {
+                                        ui.selectable_value(&mut self.wall, i + 2, p.file_name().unwrap().to_string_lossy());
+                                    }
+                                });
+                            custom_changed = ui
+                                .add(egui::TextEdit::singleline(&mut self.custom).align(egui::Align2::LEFT_CENTER).hint_text("Custom image path"))
+                                .changed();
+                        });
+                        if self.wall != before {
+                            self.custom.clear()
+                        }
+                        ui.horizontal(|ui| {
+                            ui.strong(format!("{} apps selected", self.defs.iter().filter(|a| a.2).count()));
+                            if ui.button("Select detected").clicked() {
+                                for (_, found, on) in &mut self.defs {
+                                    *on = *found
+                                }
+                            }
+                            if ui.button("Clear").clicked() {
+                                for a in &mut self.defs {
+                                    a.2 = false
+                                }
+                            }
+                        });
+                        egui::ScrollArea::vertical().id_salt("apps").max_height(height * 0.61 - 129.).show(ui, |ui| {
+                            let cols = (width / 190.).floor().max(1.) as usize;
+                            for row in self.defs.chunks_mut(cols) {
+                                ui.columns(cols, |uis| {
+                                    for (ui, (d, found, on)) in uis.iter_mut().zip(row) {
+                                        let label = d["label"].as_str().unwrap();
+                                        ui.checkbox(on, if *found { label.into() } else { RichText::new(label).weak() }).on_hover_text(format!(
+                                            "{} {}",
+                                            if *found { "Detected." } else { "Not detected." },
+                                            d["note"].as_str().unwrap_or("")
+                                        ));
+                                    }
+                                })
+                            }
+                        });
+                    });
                 });
                 if let Some(i) = next
                     && i != self.idx
@@ -578,37 +565,35 @@ impl eframe::App for Picker {
                         ui.spinner();
                     }
                     let ready = !busy && self.defs.iter().any(|a| a.2);
-                    let valid = matches(&self.list[self.idx], &self.search.trim().to_lowercase());
+                    let valid = visible(&self.list[self.idx], &self.search.trim().to_lowercase(), self.fan, self.stars, &self.favorites) && self.panel.is_none();
                     if ui
                         .add_enabled(
                             ready && valid,
-                            egui::Button::new(RichText::new("Apply theme").color(Color32::BLACK))
-                                .fill(Color32::from_rgb(149, 202, 247)),
+                            egui::Button::new(RichText::new("Apply theme").color(Color32::BLACK)).fill(Color32::from_rgb(149, 202, 247)),
                         )
                         .clicked()
                         || ready && valid && enter
                     {
-                        self.apply(false)
+                        self.apply(false, false)
                     }
-                    if ui
-                        .add_enabled(ready, egui::Button::new("Restore originals"))
-                        .clicked()
-                    {
-                        self.apply(true)
+                    if ui.add_enabled(ready, egui::Button::new("Restore originals")).clicked() {
+                        self.open_panel(Panel::Restore)
+                    }
+                    if ui.add_enabled(!busy, egui::Button::new("Undo last change")).clicked() {
+                        self.open_panel(Panel::Undo)
                     }
                     if !self.logs.is_empty() {
                         ui.menu_button("Details", |ui| {
-                            egui::ScrollArea::vertical()
-                                .max_height(240.)
-                                .show(ui, |ui| {
-                                    ui.label(&self.logs);
-                                });
+                            egui::ScrollArea::vertical().max_height(240.).show(ui, |ui| {
+                                ui.label(&self.logs);
+                            });
                         });
                     }
-                    ui.add(egui::Label::new(&self.status).truncate())
-                        .on_hover_text(&self.status);
+                    ui.add(egui::Label::new(&self.status).truncate()).on_hover_text(&self.status);
                 });
-                if ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+                if self.panel.is_some() {
+                    self.show_panel(ui);
+                } else if !egui::Popup::is_any_open(ui.ctx()) && ui.input(|i| i.key_pressed(egui::Key::Escape)) {
                     if !self.search.is_empty() {
                         self.search.clear()
                     } else if self.job.is_none() {
@@ -655,6 +640,24 @@ pub fn open(root: &Path, smoke: bool) -> Result<()> {
         })
         .collect();
     let mut app = Picker {
+        state: p,
+        favorites: prefs(data_dir().join("favorites.json"))?,
+        stars: false,
+        panel: if smoke {
+            match env::var("OMARCHY_PANEL").as_deref() {
+                Ok("health") => Some(Panel::Health),
+                Ok("manage") => Some(Panel::Manage),
+                Ok("history") => Some(Panel::History),
+                Ok("undo") => Some(Panel::Undo),
+                Ok("restore") => Some(Panel::Restore),
+                _ => None,
+            }
+        } else {
+            None
+        },
+        reload: false,
+        example: false,
+        theme_walls: 0,
         root: root.into(),
         list,
         idx,
@@ -669,6 +672,7 @@ pub fn open(root: &Path, smoke: bool) -> Result<()> {
         walls: vec![],
         wall: 0,
         texture: None,
+        preview_due: None,
         pending: None,
         job: None,
         progress: None,
@@ -690,6 +694,18 @@ pub fn open(root: &Path, smoke: bool) -> Result<()> {
         "Omarchy Theme System for Windows",
         options,
         Box::new(move |cc| {
+            if let Some(windows) = env::var_os("SystemRoot")
+                && let Ok(bytes) = fs::read(PathBuf::from(windows).join("Fonts/arial.ttf"))
+            {
+                let mut fonts = egui::FontDefinitions::default();
+                fonts
+                    .font_data
+                    .insert("Arial".into(), egui::FontData::from_owned(bytes).into());
+                for family in fonts.families.values_mut() {
+                    family.insert(0, "Arial".into());
+                }
+                cc.egui_ctx.set_fonts(fonts);
+            }
             let mut visuals = egui::Visuals::dark();
             visuals.widgets.noninteractive.fg_stroke.color = Color32::from_rgb(231, 235, 245);
             visuals.weak_text_color = Some(Color32::from_rgb(163, 174, 194));

@@ -25,6 +25,12 @@ the app opens without a terminal window. For a source checkout, build with
 stable Rust and the Windows MSVC build tools. Run `git pull --ff-only` and rebuild to update.
 On a release install, **Update** downloads the release and checks its SHA-256
 before installation. Exit the tray app and reopen it to use the new version.
+**Upgrading from 2.0?** Back up edited theme folders first. The older updater
+can overwrite local edits. Starting with 2.1, the updater compares each theme
+against the previous release's file hashes. It leaves changed folders alone,
+including themes with added or missing files. If the previous hashes are
+missing, it keeps existing theme folders. Failed file replacements roll back.
+Keep a separate backup in case of power loss.
 Keep the factory folder and your .bak-omarchy files for restore.
 
 Pushing a `v*` tag builds the executable, packages it with templates, icons,
@@ -61,6 +67,32 @@ closes). Wallpaper previews load in the background. Choose **Restore originals**
 wallpaper with live preview, tick the apps, hit **Apply**. The picker remembers
 your last successful selection. Hover over an app for detection and restart details.
 
+### Favorites, previews and recovery
+
+- Click **Favorite** next to the theme name. **Random** picks from the visible
+  list, so open **Favorites** to limit it to starred themes. **Manage** also
+  lets you limit tray and scheduled random changes to favorites.
+- The wallpaper preview crops to the current monitor's proportions. Omarchy
+  remembers the last wallpaper choice for each applied theme. If the image
+  disappears, the picker falls back to the theme wallpaper.
+- **Terminal** and **VS Code** show live palette samples. Your fonts and
+  installed extensions can change the final appearance. The picker uses Arial
+  when installed, with fallback fonts for missing symbols.
+- **Health** checks which apps are installed and shows the latest result
+  reported by each integration, errors and restart instructions. An integration
+  can finish without changing anything when the app is unavailable.
+- **History** loads one of your last 20 theme changes for review. Click
+  **Apply theme** to reuse its wallpaper and successful app selection.
+- **Undo last change** (or `--undo`) reapplies each affected app's previous
+  theme, using its original settings when no earlier theme is recorded.
+  It covers apps that reported success. If an undo fails, retry it before
+  applying another theme. Undo cannot reconstruct deleted files, external
+  edits or a multi-monitor layout that Windows did not record.
+- **Restore originals** asks for confirmation and lists the apps that
+  will be restored. Save your work before confirming either action.
+
+### Community themes
+
 To add a community theme, paste its GitHub URL (for example one listed in
 [awesome-omarchy](https://github.com/Wheel-Smith/awesome-omarchy)) into the box
 under **Install theme** and press **Install**. From the command line:
@@ -68,7 +100,18 @@ under **Install theme** and press **Install**. From the command line:
 dist\OmarchyThemeSystem.exe --install https://github.com/owner/omarchy-name-theme
 ```
 Installed themes land in the **Non-Omarchy** list of the picker and tray
-menu. A theme's `neovim.lua` is a LazyVim plugin spec that Neovim runs, so only
+menu. Paste a repository URL or a link like
+`https://github.com/owner/repo/tree/main/themes/moon`. Branch and folder
+names can contain ASCII letters, digits, underscores, dots and hyphens.
+For a repository with several palettes, link to the specific folder.
+Omarchy reads numbered or named colors in `colors.toml` and standard
+Alacritty color sections in `alacritty.toml`.
+
+Use **Manage** to update, reinstall or remove a theme installed with 2.1.
+The previous folder stays under `theme-backups`. Bundled themes, older
+installs, active themes and themes needed by Undo are protected.
+Only install or update repositories you trust. Themes can install editor
+extensions. A theme's `neovim.lua` is a LazyVim plugin spec that Neovim runs, so only
 install themes you trust, as on Omarchy itself.
 Direct (no GUI):
 ```powershell
@@ -91,11 +134,9 @@ dist\OmarchyThemeSystem.exe -Restore -Apps flow,obsidian
   including the generated palette extension and the copy-from-VS-Code fallback
   for marketplace-only themes.
 - **Windows** — dark/light mode, accent color, desktop wallpaper (Omarchy's own
-  art from `themes\<theme>\backgrounds\`, first file by name). Wallpaper is set
-  to **Fit** (`WallpaperStyle 6`) so the image is never zoomed/cropped to fill
-  the screen. With several monitors and several backgrounds in the theme, the
-  backgrounds are spread one per display via `IDesktopWallpaper` (each display
-  still fits, nothing is cropped). The set and order match upstream [omarchy-themes-backgrounds](https://github.com/omacom/omarchy-themes-backgrounds); where we had the same picture at a higher resolution we kept ours. Some are `.webp`, which Windows 11 shows natively. `-Wallpaper <path|keep>` overrides.
+  art from `themes\<theme>\backgrounds\`, first file by name). Windows uses **Fill** by default.
+  It crops the edges when the image and screen have different aspect ratios.
+  If a theme has several backgrounds, Omarchy assigns one per monitor via `IDesktopWallpaper`. The set and order match upstream [omarchy-themes-backgrounds](https://github.com/omacom/omarchy-themes-backgrounds); where we had the same picture at a higher resolution we kept ours. Some are `.webp`, which Windows 11 shows natively. `-Wallpaper <path|keep>` overrides.
 - **Flow Launcher** — `Win11Dark`/`Win11Light` to match (stopped first so it
   can't revert the write, then restarted).
 - **PowerToys** — theme locked to dark/light/system to match (was `system`).

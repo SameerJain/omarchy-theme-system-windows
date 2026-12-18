@@ -1,5 +1,15 @@
 # Changelog
 
+## 2.1.0
+
+Back up edited bundled themes before updating from 2.0. The older updater can overwrite them.
+
+- Star themes, randomize favorites, revisit recent choices and undo the last change per app.
+- See detection, errors and restart notes in Health. Restore now lists the affected apps before changing settings.
+- Preview Terminal and VS Code colors, see the desktop crop and remember wallpapers per theme. Windows defaults to Fill. The picker uses Arial.
+- Switch tabs without applying a hidden selection. Paste GitHub links without the popup closing. Install from branches and folders, read named or Alacritty colors and manage downloaded themes.
+- Updates initiated by 2.1 preserve edited themes and roll back failed file replacements.
+
 ## 2.0.1
 
 - The picker has Omarchy and Non-Omarchy tabs above the theme list. Search still covers both.

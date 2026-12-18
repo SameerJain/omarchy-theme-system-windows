@@ -284,7 +284,15 @@ fn apply(root: &Path, hwnd: HWND, job: Job) -> Result<()> {
             if preinstall {
                 (selected.unwrap_or("tokyo-night").to_owned(), String::new())
             } else {
-                let themes = crate::themes(root)?;
+                let mut themes = crate::themes(root)?;
+                let favorites = crate::prefs(crate::data_dir().join("favorites.json"))?;
+                if favorites["$random"] == true {
+                    themes.retain(|t| favorites[t["name"].as_str().unwrap()] == true);
+                    ensure!(
+                        !themes.is_empty(),
+                        "Star a theme or turn off favorites-only random in Manage"
+                    );
+                }
                 let Some(t) = random_theme(&themes, selected) else {
                     return Ok(());
                 };

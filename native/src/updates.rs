@@ -2,7 +2,7 @@ use super::*;
 use sha2::{Digest, Sha256};
 use std::{io::Read, os::windows::process::CommandExt, process::Command};
 
-fn download(url: &str, out: &Path) -> Result<()> {
+pub(crate) fn download(url: &str, out: &Path) -> Result<()> {
     let status = Command::new(PathBuf::from(env::var("SystemRoot")?).join("System32/curl.exe"))
         .creation_flags(0x08000000)
         .args([
@@ -25,11 +25,10 @@ fn download(url: &str, out: &Path) -> Result<()> {
     );
     Ok(())
 }
-fn unpack(archive: &Path, dir: &Path) -> Result<PathBuf> {
+pub(crate) fn unpack(archive: &Path, dir: &Path) -> Result<()> {
     let mut z = zip::ZipArchive::new(fs::File::open(archive)?)?;
     ensure!(z.len() < 20000, "Too many files");
     let mut remaining = 1024_u64 * 1024 * 1024;
-    let mut colors = None;
     for i in 0..z.len() {
         let file = z.by_index(i)?;
         if file.is_dir() {
@@ -42,55 +41,8 @@ fn unpack(archive: &Path, dir: &Path) -> Result<PathBuf> {
         let mut out = fs::File::create_new(&dest)?;
         let size = std::io::copy(&mut file.take(remaining + 1), &mut out)?;
         remaining = remaining.checked_sub(size).context("Archive too large")?;
-        if dest.ends_with("colors.toml")
-            && colors
-                .as_ref()
-                .is_none_or(|p: &PathBuf| p.components().count() > dest.components().count())
-        {
-            colors = Some(dest)
-        }
     }
-    colors.context("Missing colors.toml")
-}
-pub fn install(root: &Path, url: &str) -> Result<String> {
-    let re = regex::Regex::new(
-        r"^https://github\.com/([A-Za-z0-9_-]+)/([A-Za-z0-9_-][A-Za-z0-9_.-]*?)(?:\.git)?/?$",
-    )?;
-    let parts = re
-        .captures(url.trim())
-        .context("Enter a GitHub repository URL")?;
-    let repo = parts[2].to_lowercase();
-    let name = repo
-        .trim_start_matches("omarchy-")
-        .trim_end_matches("-theme")
-        .trim_end_matches(".theme");
-    ensure!(
-        !name.is_empty() && !name.starts_with('.') && !name.ends_with('.'),
-        "Invalid theme name"
-    );
-    let dest = root.join("themes").join(name);
-    ensure!(!dest.exists(), "Theme {name} already exists");
-    let tmp = tempfile::tempdir_in(root)?;
-    let zip = tmp.path().join("theme.zip");
-    download(
-        &format!(
-            "https://github.com/{}/{}/archive/HEAD.zip",
-            &parts[1], &parts[2]
-        ),
-        &zip,
-    )?;
-    let file = unpack(&zip, &tmp.path().join("extracted"))?;
-    let staged = tmp.path().join("ready").join(name);
-    fs::create_dir_all(staged.parent().unwrap())?;
-    fs::rename(file.parent().unwrap(), &staged)?;
-    let meta = staged.join("windows.json");
-    let mut p = prefs(&meta)?;
-    p["section"] = json!("non-omarchy");
-    p["source"] = json!(url);
-    write(meta, p.to_string())?;
-    palette::load(&staged)?;
-    fs::rename(staged, dest)?;
-    Ok(format!("Installed {name}"))
+    Ok(())
 }
 fn version(s: &str) -> Result<Vec<u32>> {
     s.trim()
@@ -127,51 +79,306 @@ pub fn update(root: &Path) -> Result<String> {
     let checksum = tmp.path().join("sha256");
     download(&format!("{url}.sha256"), &checksum)?;
     download(&url, &zip)?;
-    let mut hasher = Sha256::new();
-    std::io::copy(&mut fs::File::open(&zip)?, &mut hasher)?;
-    ensure!(
-        read(checksum)?.split_whitespace().next() == Some(&format!("{:x}", hasher.finalize())),
-        "Checksum mismatch"
-    );
-    unpack(&zip, tmp.path())?;
-    let stage = tmp.path().join("OmarchyThemeSystem");
-    ensure!(
-        version(&read(stage.join("VERSION"))?)? == version(&tag)?
-            && stage.join("dist/OmarchyThemeSystem.exe").is_file(),
-        "Unexpected package"
-    );
-    fn copy(from: &Path, to: &Path) -> Result<()> {
-        for entry in fs::read_dir(from)? {
-            let entry = entry?;
-            let path = to.join(entry.file_name());
-            ensure!(!path.is_symlink(), "Linked destination");
-            if entry.path().is_dir() {
-                copy(&entry.path(), &path)?
-            } else {
-                write(path, fs::read(entry.path())?)?
-            }
-        }
-        Ok(())
-    }
-    for item in ["themes", "templates", "icons"] {
-        copy(&stage.join(item), &root.join(item))?
-    }
-    let exe = root.join("dist/OmarchyThemeSystem.exe");
-    let old = exe.with_extension(format!("previous-{}", env!("CARGO_PKG_VERSION")));
-    fs::rename(&exe, &old)?;
-    if let Err(e) = fs::rename(stage.join("dist/OmarchyThemeSystem.exe"), &exe) {
-        fs::rename(old, exe)?;
-        return Err(e.into());
-    }
-    write(root.join("VERSION"), &tag)?;
+    let stage = verify(tmp.path(), &tag)?;
+    let _lock = apply_lock()?;
+    install_release(root, &stage)?;
     Ok(format!(
         "Updated to {tag}. Exit the tray app and reopen Omarchy."
     ))
 }
 
+const EXE: &str = "dist/OmarchyThemeSystem.exe";
+const MANIFEST: &str = "themes/bundled.json";
+
+fn sha256(path: &Path) -> Result<String> {
+    let mut hasher = Sha256::new();
+    std::io::copy(&mut fs::File::open(path)?, &mut hasher)?;
+    Ok(format!("{:x}", hasher.finalize()))
+}
+
+fn verify(tmp: &Path, tag: &str) -> Result<PathBuf> {
+    let zip = tmp.join("release.zip");
+    let digest = sha256(&zip)?;
+    ensure!(
+        read(tmp.join("sha256"))?.split_whitespace().next() == Some(digest.as_str()),
+        "Checksum mismatch"
+    );
+    unpack(&zip, &tmp.join("extracted"))?;
+    let stage = tmp.join("extracted/OmarchyThemeSystem");
+    ensure!(
+        version(&read(stage.join("VERSION"))?)? == version(tag)?
+            && stage.join(EXE).is_file()
+            && stage.join(MANIFEST).is_file(),
+        "Unexpected package"
+    );
+    Ok(stage)
+}
+
+fn check_path(path: &Path) -> Result<()> {
+    use std::os::windows::fs::MetadataExt;
+    use windows_sys::Win32::Storage::FileSystem::FILE_ATTRIBUTE_REPARSE_POINT;
+    ensure!(
+        fs::symlink_metadata(path)?.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT == 0,
+        "Linked destination: {}",
+        path.display()
+    );
+    Ok(())
+}
+
+// A missing, extra or edited file makes the entire theme local.
+fn unchanged(dir: &Path, name: &str, manifest: &Value) -> Result<bool> {
+    let prefix = format!("{name}/");
+    let mut expected = manifest
+        .as_object()
+        .unwrap()
+        .keys()
+        .filter(|k| k.starts_with(&prefix))
+        .count();
+    if expected == 0 {
+        return Ok(false);
+    }
+    let mut dirs = vec![dir.to_owned()];
+    while let Some(folder) = dirs.pop() {
+        for entry in fs::read_dir(folder)? {
+            let path = entry?.path();
+            check_path(&path)?;
+            if path.is_dir() {
+                dirs.push(path);
+                continue;
+            }
+            let key =
+                prefix.clone() + &path.strip_prefix(dir)?.to_string_lossy().replace('\\', "/");
+            if manifest[key] != sha256(&path)? {
+                return Ok(false);
+            }
+            expected -= 1;
+        }
+    }
+    Ok(expected == 0)
+}
+
+fn install_release(root: &Path, stage: &Path) -> Result<()> {
+    for dir in ["themes", "templates", "icons", "dist"] {
+        check_path(&root.join(dir))?;
+    }
+    let old = prefs(root.join(MANIFEST))?;
+    let new = prefs(stage.join(MANIFEST))?;
+    let backup = tempfile::tempdir_in(root)?;
+    let mut moves = Vec::new();
+    let mut theme_count = 0;
+    for dir in ["themes", "templates", "icons"] {
+        let saved = backup.path().join(dir);
+        fs::create_dir(&saved)?;
+        let start = moves.len();
+        for entry in fs::read_dir(stage.join(dir))? {
+            let entry = entry?;
+            let dest = root.join(dir).join(entry.file_name());
+            let exists = dest.try_exists()?;
+            if exists {
+                check_path(&dest)?;
+                ensure!(
+                    entry.path().is_dir() == dest.is_dir(),
+                    "Unexpected destination"
+                );
+            }
+            if dir == "themes" && dest != root.join(MANIFEST) {
+                theme_count += 1;
+                let name = entry.file_name();
+                let name = name.to_str().context("Invalid theme name")?;
+                ensure!(
+                    entry.path().join("colors.toml").is_file()
+                        && unchanged(&entry.path(), name, &new)?,
+                    "Invalid bundled theme {name}"
+                );
+                if exists && !unchanged(&dest, name, &old)? {
+                    continue;
+                }
+            } else {
+                ensure!(entry.path().is_file(), "Unexpected package directory");
+            }
+            if exists {
+                moves.push((dest.clone(), saved.join(entry.file_name())));
+            }
+            moves.push((entry.path(), dest));
+        }
+        ensure!(moves.len() > start, "Empty {dir}");
+    }
+    ensure!(theme_count > 0, "Missing bundled themes");
+    let exe = root.join(EXE);
+    check_path(&exe)?;
+    check_path(&root.join("VERSION"))?;
+    let previous = exe.with_extension(format!("previous-{}", env!("CARGO_PKG_VERSION")));
+    ensure!(
+        !previous.try_exists()?,
+        "Restart Omarchy before updating again"
+    );
+    moves.push((exe.clone(), previous));
+    moves.push((stage.join(EXE), exe));
+    // The final rename replaces VERSION atomically. Nothing fallible follows it.
+    moves.push((stage.join("VERSION"), root.join("VERSION")));
+    for (i, (from, to)) in moves.iter().enumerate() {
+        if let Err(error) = fs::rename(from, to) {
+            let mut failures = Vec::new();
+            for (src, dst) in moves[..i].iter().rev() {
+                if let Err(e) = fs::rename(dst, src) {
+                    failures.push(format!("{}: {e}", src.display()));
+                }
+            }
+            ensure!(
+                failures.is_empty(),
+                "Update failed ({error}). Restore from {}: {}",
+                backup.keep().display(),
+                failures.join(", ")
+            );
+            return Err(error).with_context(|| format!("Update rolled back at {}", to.display()));
+        }
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn extra_or_deleted_wallpapers_protect_a_theme_even_if_colors_match() -> Result<()> {
+        let tmp = tempfile::tempdir()?;
+        let dir = tmp.path();
+        write(dir.join("colors.toml"), "stock")?;
+        let hash = sha256(&dir.join("colors.toml"))?;
+        let mut manifest = json!({"theme/colors.toml":hash});
+        assert!(!unchanged(dir, "theme", &json!({}))?);
+        write(dir.join("backgrounds/extra.jpg"), "stock")?;
+        assert!(!unchanged(dir, "theme", &manifest)?);
+        manifest["theme/backgrounds/extra.jpg"] = json!(hash);
+        assert!(unchanged(dir, "theme", &manifest)?);
+        fs::remove_file(dir.join("backgrounds/extra.jpg"))?;
+        assert!(!unchanged(dir, "theme", &manifest)?);
+        Ok(())
+    }
+
+    #[test]
+    fn verified_update_rolls_back_on_locked_version_then_preserves_local_themes() -> Result<()> {
+        use std::os::windows::fs::OpenOptionsExt;
+
+        let tmp = tempfile::tempdir()?;
+        let root = tmp.path().join("install");
+        let files = [
+            EXE,
+            "templates/test.tpl",
+            "icons/test.ico",
+            "themes/stock/colors.toml",
+        ];
+        for path in files {
+            write(root.join(path), "old")?;
+        }
+        write(root.join("VERSION"), "v2.1.0")?;
+        let hash = sha256(&root.join(EXE))?;
+        let old = json!({"stock/colors.toml":hash, "edited/colors.toml":hash});
+        write(root.join(MANIFEST), old.to_string())?;
+        write(root.join("themes/edited/colors.toml"), "my edits")?;
+        write(root.join("themes/community/colors.toml"), "custom")?;
+        write(
+            root.join("themes/community/windows.json"),
+            r#"{"source":"github"}"#,
+        )?;
+
+        let zip = tmp.path().join("release.zip");
+        let mut z = zip::ZipWriter::new(fs::File::create(&zip)?);
+        let hash = format!("{:x}", Sha256::digest(b"new"));
+        let new = json!({"stock/colors.toml":hash, "edited/colors.toml":hash,
+            "community/colors.toml":hash, "fresh/colors.toml":hash});
+        for path in files.into_iter().chain([
+            "themes/edited/colors.toml",
+            "themes/community/colors.toml",
+            "themes/fresh/colors.toml",
+            MANIFEST,
+            "VERSION",
+        ]) {
+            z.start_file(
+                format!("OmarchyThemeSystem/{path}"),
+                zip::write::SimpleFileOptions::default(),
+            )?;
+            match path {
+                MANIFEST => z.write_all(new.to_string().as_bytes())?,
+                "VERSION" => z.write_all(b"v2.2.0")?,
+                _ => z.write_all(b"new")?,
+            }
+        }
+        drop(z.finish()?);
+        let checksum = tmp.path().join("sha256");
+        write(&checksum, "wrong")?;
+        assert!(
+            verify(tmp.path(), "v2.2.0")
+                .unwrap_err()
+                .to_string()
+                .contains("Checksum mismatch")
+        );
+        assert!(!tmp.path().join("extracted").exists());
+        write(&checksum, format!("{}  release.zip", sha256(&zip)?))?;
+        let stage = verify(tmp.path(), "v2.2.0")?;
+
+        let lock = fs::OpenOptions::new()
+            .read(true)
+            .share_mode(1)
+            .open(root.join("VERSION"))?;
+        let error = install_release(&root, &stage).unwrap_err();
+        drop(lock);
+        assert!(
+            error.to_string().contains("rolled back") && error.to_string().ends_with("VERSION"),
+            "{error:#}"
+        );
+        for path in files {
+            assert_eq!(read(root.join(path))?, "old");
+        }
+        assert_eq!(read(root.join("VERSION"))?, "v2.1.0");
+        assert_eq!(prefs(root.join(MANIFEST))?, old);
+        assert!(!root.join("themes/fresh").exists());
+
+        install_release(&root, &stage)?;
+        for path in files {
+            assert_eq!(read(root.join(path))?, "new");
+        }
+        assert_eq!(read(root.join("VERSION"))?, "v2.2.0");
+        assert_eq!(prefs(root.join(MANIFEST))?, new);
+        assert_eq!(read(root.join("themes/fresh/colors.toml"))?, "new");
+        assert_eq!(read(root.join("themes/edited/colors.toml"))?, "my edits");
+        assert_eq!(read(root.join("themes/community/colors.toml"))?, "custom");
+        assert!(root.join("themes/community/windows.json").is_file());
+        Ok(())
+    }
+
+    #[test]
+    #[ignore = "requires the packaged Windows release"]
+    fn packaged_release_installs_in_sandbox() -> Result<()> {
+        let zip = PathBuf::from(env::var_os("OMARCHY_RELEASE_ZIP").context("Missing release ZIP")?);
+        let tmp = tempfile::tempdir()?;
+        fs::copy(&zip, tmp.path().join("release.zip"))?;
+        fs::copy(zip.with_extension("zip.sha256"), tmp.path().join("sha256"))?;
+        let stage = verify(tmp.path(), env!("CARGO_PKG_VERSION"))?;
+        let root = tmp.path().join("installed");
+        for path in [
+            EXE,
+            "VERSION",
+            "themes/local/colors.toml",
+            "templates/test.tpl",
+            "icons/test.ico",
+        ] {
+            write(root.join(path), "old")?;
+        }
+        install_release(&root, &stage)?;
+        assert_eq!(read(root.join("themes/local/colors.toml"))?, "old");
+        assert_eq!(
+            read(root.join("VERSION"))?.trim_start_matches('v'),
+            env!("CARGO_PKG_VERSION")
+        );
+        assert!(root.join(EXE).metadata()?.len() > 0);
+        assert_eq!(
+            palette::load(&root.join("themes/nord"))?["background"],
+            "#2e3440"
+        );
+        Ok(())
+    }
 
     fn archive(dir: &Path, names: &[&str]) -> Result<PathBuf> {
         let path = dir.join("a.zip");
@@ -185,11 +392,12 @@ mod tests {
     }
 
     #[test]
-    fn unpack_finds_the_top_palette_and_rejects_escapes() -> Result<()> {
+    fn unpack_rejects_escapes() -> Result<()> {
         let tmp = tempfile::tempdir()?;
         let out = tmp.path().join("out");
         let zip = archive(tmp.path(), &["r/old/colors.toml", "r/colors.toml"])?;
-        assert_eq!(unpack(&zip, &out)?, out.join("r/colors.toml"));
+        unpack(&zip, &out)?;
+        assert!(out.join("r/colors.toml").is_file());
         for bad in ["../colors.toml", "a:b/colors.toml", "C:/colors.toml"] {
             let zip = archive(tmp.path(), &[bad])?;
             assert!(unpack(&zip, &tmp.path().join("bad")).is_err(), "{bad}");

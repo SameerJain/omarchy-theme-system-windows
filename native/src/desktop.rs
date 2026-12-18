@@ -12,7 +12,7 @@ use windows_sys::{
         Foundation::{RECT, RPC_E_CHANGED_MODE},
         System::Com::*,
         UI::{
-            Shell::{SHCNE_ASSOCCHANGED, SHCNF_IDLIST, SHChangeNotify},
+            Shell::{DWPOS_FILL, SHCNE_ASSOCCHANGED, SHCNF_IDLIST, SHChangeNotify},
             WindowsAndMessaging::*,
         },
     },
@@ -130,6 +130,15 @@ fn set(path: &str, name: &str, v: &Value) -> Result<bool> {
         key.delete_value(name)?
     }
     Ok(true)
+}
+
+pub fn current_wallpaper() -> Result<String> {
+    let value = get(DESK, "Wallpaper")?;
+    Ok(value
+        .as_str()
+        .or_else(|| value["expand"].as_str())
+        .unwrap_or_default()
+        .to_owned())
 }
 
 fn capture() -> Result<Value> {
@@ -304,9 +313,24 @@ fn images(root: &Path, name: &str, choice: &str) -> Result<Vec<PathBuf>> {
     if let Some(entries) = optional(std::fs::read_dir(dir))? {
         for entry in entries {
             let path = entry?.path();
-            if path.is_file() {
+            if path.is_file()
+                && matches!(
+                    path.extension()
+                        .unwrap_or_default()
+                        .to_string_lossy()
+                        .to_ascii_lowercase()
+                        .as_str(),
+                    "jpg" | "jpeg" | "webp" | "png" | "bmp"
+                )
+            {
                 paths.push(path)
             }
+        }
+    }
+    if paths.is_empty() {
+        let preview = root.join("themes").join(name).join("preview.png");
+        if preview.is_file() {
+            paths.push(preview);
         }
     }
     paths.sort_by_cached_key(|p| p.to_string_lossy().to_lowercase());
@@ -345,7 +369,10 @@ fn spread(images: &[Vec<u16>]) -> bool {
         if CoCreateInstance(&CLASS, null_mut(), CLSCTX_ALL, &IID, &mut wp) == 0 {
             let vt = &**wp.cast::<*const WallpaperVtable>();
             let mut count = 0;
-            if (vt.count)(wp, &mut count) == 0 && count > 1 && (vt.set_position)(wp, 3) == 0 {
+            if (vt.count)(wp, &mut count) == 0
+                && count > 1
+                && (vt.set_position)(wp, DWPOS_FILL) == 0
+            {
                 for i in 0..count {
                     let mut id = null_mut();
                     if (vt.monitor_path)(wp, i, &mut id) != 0 || id.is_null() {
@@ -416,7 +443,7 @@ fn wallpaper(c: &Context, b: &Value) -> Result<()> {
     let style = if c.restore {
         o.get("wallpaperStyle").cloned().unwrap_or(json!("10"))
     } else {
-        json!("6")
+        json!("10")
     };
     let tile = if c.restore {
         o.get("tileWallpaper").cloned().unwrap_or(json!("0"))
@@ -449,6 +476,11 @@ fn wallpaper(c: &Context, b: &Value) -> Result<()> {
     Ok(())
 }
 
+fn theme_icons(root: &Path, name: &str) -> [PathBuf; 3] {
+    ["folder", "recycle-empty", "recycle-full"]
+        .map(|kind| root.join("icons").join(format!("{name}-{kind}.ico")))
+}
+
 fn icons(c: &Context, b: &Value) -> Result<()> {
     let original = &b["icons"];
     let (folder, pc, empty, full) = if c.restore {
@@ -466,17 +498,20 @@ fn icons(c: &Context, b: &Value) -> Result<()> {
         )
     } else {
         let name = c.t["name"].as_str().context("Missing theme name")?;
-        let icon = |kind: &str| c.root.join("icons").join(format!("{name}-{kind}.ico"));
-        let folder = icon("folder");
+        let [folder, empty, full] = theme_icons(&c.root, name);
         if !folder.is_file() {
             return Ok(());
         }
-        let indexed = |kind| json!(format!("{},0", icon(kind).display()));
+        ensure!(
+            empty.is_file() && full.is_file(),
+            "Missing recycle bin icon for {name}"
+        );
+        let indexed = |p: &Path| json!(format!("{},0", p.display()));
         (
             json!(folder),
-            indexed("folder"),
-            indexed("recycle-empty"),
-            indexed("recycle-full"),
+            indexed(&folder),
+            indexed(&empty),
+            indexed(&full),
         )
     };
     let current = get(BIN, "")?;
@@ -522,6 +557,14 @@ fn console(t: &Value) -> Result<Value> {
     Ok(table)
 }
 
+fn office_theme(restore: bool, b: &Value) -> Value {
+    if restore {
+        b["observedOriginals"]["officeUiTheme"].clone()
+    } else {
+        json!(6)
+    }
+}
+
 pub fn run(c: &crate::Context, key: &str) -> anyhow::Result<()> {
     if c.test || c.preinstall {
         return Ok(());
@@ -545,11 +588,7 @@ pub fn run(c: &crate::Context, key: &str) -> anyhow::Result<()> {
         }
         "icons" => icons(c, &b)?,
         "office" => {
-            let theme = if c.restore {
-                b["observedOriginals"]["officeUiTheme"].clone()
-            } else {
-                json!(6)
-            };
+            let theme = office_theme(c.restore, &b);
             set(OFFICE, "UI Theme", &theme)?;
         }
         "console" => {
@@ -627,6 +666,42 @@ mod tests {
     }
 
     #[test]
+    fn bundled_desktop_assets_and_office_restore() -> Result<()> {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
+        for t in crate::themes(root)? {
+            let name = t["name"].as_str().unwrap();
+            if !root
+                .join("icons")
+                .join(format!("{name}-folder.ico"))
+                .exists()
+                && t["managed"] == true
+            {
+                continue;
+            }
+            for path in theme_icons(root, name) {
+                assert!(
+                    std::fs::read(&path)?.starts_with(&[0, 0, 1, 0]),
+                    "{}",
+                    path.display()
+                );
+            }
+            let values = colors(&t)?;
+            assert_eq!(
+                values["accentValues"]["AccentPalette"]
+                    .as_array()
+                    .unwrap()
+                    .len(),
+                32
+            );
+        }
+        let saved = json!({"observedOriginals":{"officeUiTheme":4}});
+        assert_eq!(office_theme(false, &saved), 6);
+        assert_eq!(office_theme(true, &saved), 4);
+        assert!(office_theme(true, &json!({})).is_null());
+        Ok(())
+    }
+
+    #[test]
     fn wallpaper_order_keep_and_override() -> Result<()> {
         let root = tempfile::tempdir()?;
         let dir = root.path().join("themes/test/backgrounds");
@@ -635,6 +710,7 @@ mod tests {
         let b = dir.join("B.webp");
         std::fs::write(&b, [])?;
         std::fs::write(&a, [])?;
+        std::fs::write(dir.join("0-credits.txt"), [])?;
         assert_eq!(images(root.path(), "test", "")?, [a, b.clone()]);
         assert!(images(root.path(), "test", "KEEP")?.is_empty());
         assert_eq!(images(root.path(), "test", b.to_str().unwrap())?, [b]);
