@@ -64,6 +64,7 @@ struct Picker {
     list: Vec<Value>,
     idx: usize,
     search: String,
+    fan: bool,
     defs: Vec<(Value, bool, bool)>,
     daily: bool,
     status: String,
@@ -82,6 +83,7 @@ struct Picker {
 impl Picker {
     fn select(&mut self, i: usize) {
         self.idx = i;
+        self.fan = self.list[i]["section"] == "non-omarchy";
         self.wall = 0;
         self.custom.clear();
         let dir = self
@@ -329,11 +331,26 @@ impl eframe::App for Picker {
                                 self.first = false
                             }
                             let q = self.search.trim().to_lowercase();
+                            ui.horizontal(|ui| {
+                                for (fan, label) in [(false, "Omarchy"), (true, "Non-Omarchy")] {
+                                    let n = self
+                                        .list
+                                        .iter()
+                                        .filter(|t| (t["section"] == "non-omarchy") == fan)
+                                        .count();
+                                    ui.selectable_value(&mut self.fan, fan, format!("{label} {n}"));
+                                }
+                            });
+                            // A search covers both sections.
                             let mut ids: Vec<usize> = self
                                 .list
                                 .iter()
                                 .enumerate()
-                                .filter(|(_, t)| matches(t, &q))
+                                .filter(|(_, t)| {
+                                    matches(t, &q)
+                                        && (!q.is_empty()
+                                            || (t["section"] == "non-omarchy") == self.fan)
+                                })
                                 .map(|(i, _)| i)
                                 .collect();
                             ids.sort_by_key(|i| self.list[*i]["section"] == "non-omarchy");
@@ -352,14 +369,14 @@ impl eframe::App for Picker {
                                 }
                             }
                             egui::ScrollArea::vertical()
-                                .id_salt("themes")
-                                .max_height(height - 40.)
+                                .id_salt(("themes", self.fan))
+                                .max_height(height - 78.)
                                 .show(ui, |ui| {
                                     let mut last = None;
                                     for i in ids {
                                         let t = &self.list[i];
                                         let fan = t["section"] == "non-omarchy";
-                                        if last != Some(fan) {
+                                        if !q.is_empty() && last != Some(fan) {
                                             ui.strong(if fan { "Non-Omarchy" } else { "Omarchy" });
                                             last = Some(fan)
                                         }
@@ -644,6 +661,7 @@ pub fn open(root: &Path, smoke: bool) -> Result<()> {
         defs,
         daily,
         search: String::new(),
+        fan: false,
         status: "".into(),
         logs: String::new(),
         url: String::new(),

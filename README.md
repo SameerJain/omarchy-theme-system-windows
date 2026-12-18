@@ -56,7 +56,7 @@ themes (see Themes below).
 ```powershell
 dist\OmarchyThemeSystem.exe
 ```
-Type to search, browse with the arrow keys, and press Enter to apply (Esc
+Switch between the **Omarchy** and **Non-Omarchy** tabs, type to search both, browse with the arrow keys, and press Enter to apply (Esc
 closes). Wallpaper previews load in the background. Choose **Restore originals** to put back your pre-Omarchy look. Choose a
 wallpaper with live preview, tick the apps, hit **Apply**. The picker remembers
 your last successful selection. Hover over an app for detection and restart details.

@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.1
+
+- The picker has Omarchy and Non-Omarchy tabs above the theme list. Search still covers both.
+
 ## 2.0.0
 
 - The picker, tray, theme engine, updater and app integrations now run in one Rust executable. Keep the themes, templates and icons beside the dist folder.
