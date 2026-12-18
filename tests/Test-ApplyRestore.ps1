@@ -1,6 +1,6 @@
 # Applies and restores themes against sample config files in a throwaway folder.
 # Checks: a second apply changes nothing, and apply then restore gives back the original files.
-param([string]$Theme = 'nord', [string]$Other = 'catppuccin-latte')
+param([string]$Theme = 'nord', [string]$Other = 'catppuccin-latte', [string]$Native = "$PSScriptRoot\..\native\target\release\omarchy-theme-system.exe")
 $ErrorActionPreference = 'Stop'
 $Root = Split-Path -Parent $PSScriptRoot
 $Sandbox = Join-Path ([IO.Path]::GetTempPath()) "omarchy-test-$([guid]::NewGuid().ToString('N').Substring(0,8))"
@@ -51,11 +51,9 @@ function Run($argList) {
   $env:USERPROFILE = Join-Path $Sandbox 'Home'; $env:OMARCHY_BASELINE = Join-Path $Sandbox 'baseline.json'
   # no extension installs, admin prompts or closing this PC's real apps
   $env:OMARCHY_TEST = '1'
-  # same shell as the test, so CI covers both Windows PowerShell 5.1 and PowerShell 7.
   # A separate process with a time limit, so a stuck integration fails the test instead of hanging it.
   $outFile = Join-Path $Sandbox 'out.log'
-  $p = Start-Process (Get-Process -Id $PID).Path -PassThru -NoNewWindow -RedirectStandardOutput $outFile -RedirectStandardError "$outFile.err" `
-    -ArgumentList (@('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$(Join-Path $Root 'scripts\Set-OmarchyTheme.ps1')`"", '-Apps', $Apps) + $argList)
+  $p = Start-Process $Native -PassThru -WindowStyle Hidden -RedirectStandardOutput $outFile -RedirectStandardError "$outFile.err" -ArgumentList (@('--apply','-Apps',$Apps) + $argList)
   $done = $p.WaitForExit(180000)
   if (-not $done) { Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue }
   $out = (Get-Content $outFile, "$outFile.err" -Raw -ErrorAction SilentlyContinue) -join "`n"
@@ -63,6 +61,7 @@ function Run($argList) {
   $script:Log += $out
   if (-not $done) { throw "Applier still running after 3 minutes, stopped it. Last output:`n$out" }
   if ($env:OMARCHY_TEST_VERBOSE) { Write-Host $out }
+  if (Test-Path "$Sandbox\LocalAppData\OmarchyThemeSystem\error.log") { throw (Get-Content "$Sandbox\LocalAppData\OmarchyThemeSystem\error.log" -Raw) }
   # PS 5.1's Start-Process leaves ExitCode null, so pwsh checks it and 5.1 relies on the output scan
   if (($null -ne $p.ExitCode -and $p.ExitCode -ne 0) -or $out -match 'WARNING|failed') { throw "Applier reported a problem:`n$out" }
 }
@@ -81,7 +80,9 @@ try {
   $original = Snapshot
 
   Run @('-Theme', $Theme)
-  if ($script:Log -notmatch 'Discord Phoenix') { $fail += 'Phoenix was missed alongside Vencord' }
+  if ((Get-Content "$Sandbox\LocalAppData\Discord-PhoenixData\device_prefs.json" -Raw) -ne '{"keep":true}') { $fail += 'Phoenix preferences modified' }
+  if ((Get-Content "$Sandbox\AppData\Vencord\settings\settings.json" -Raw) -notmatch 'omarchy.css') { $fail += 'Vencord theme missing' }
+  if (!(Test-Path "$Sandbox\AppData\qBittorrent\omarchy-theme\config.json")) { $fail += 'qBittorrent palette missing' }
   $ide = "$Sandbox\AppData\JetBrains\IntelliJIdea2024"
   $schemePath = "$ide\colors\Omarchy.icls"
   if (-not (Test-Path $schemePath)) { $fail += 'missing JetBrains editor palette' }
@@ -93,8 +94,6 @@ try {
   }
   $scheme = Get-Content "$Sandbox\LocalAppData\nvim\colors\omarchy.vim" -Raw
   if ($scheme -match '\{\{' -or $scheme.LastIndexOf('let g:colors_name') -lt $scheme.IndexOf('hi clear')) { $fail += 'vanilla colorscheme is incomplete or cleared its name' }
-  $base = Get-Content "$Sandbox\baseline.json" -Raw | ConvertFrom-Json
-  if ($base.dwmValues.PSPath -or $base.personalizeValues.PSProvider) { $fail += 'registry provider metadata leaked into the baseline' }
   $applied = Snapshot; if ($env:OMARCHY_TEST_VERBOSE) { Get-Changed $original $applied }
   if (-not (Get-Changed $original $applied)) { $fail += "apply changed nothing ($($original.Count) files before, $($applied.Count) after)" }
   Run @('-Theme', $Theme)

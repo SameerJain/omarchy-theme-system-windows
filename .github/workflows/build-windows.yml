@@ -19,13 +19,19 @@ jobs:
       - name: Check out source
         uses: actions/checkout@v4
 
-      - name: Set up .NET
-        uses: actions/setup-dotnet@v4
-        with:
-          dotnet-version: 8.x
-
-      - name: Publish launcher
-        run: dotnet publish app/OmarchyThemeSystem.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o dist
+      - name: Build and test the Rust app
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          rustup update stable --no-self-update
+          cargo +stable test --locked --release --manifest-path native/Cargo.toml
+          cargo +stable build --locked --release --manifest-path native/Cargo.toml
+          New-Item dist -ItemType Directory
+          Copy-Item native/target/release/omarchy-theme-system.exe dist/OmarchyThemeSystem.exe
+          ./tests/Test-ApplyRestore.ps1 -Native (Resolve-Path dist/OmarchyThemeSystem.exe)
+          $p = Start-Process dist/OmarchyThemeSystem.exe -ArgumentList '--smoke' -WindowStyle Hidden -PassThru
+          if (!$p.WaitForExit(60000) -or $p.ExitCode -ne 0) { throw 'Native picker smoke test failed' }
 
       - name: Upload Windows artifact
         uses: actions/upload-artifact@v4
@@ -33,13 +39,13 @@ jobs:
           name: omarchy-theme-system-windows
           path: dist/
 
-      # The launcher needs the picker, scripts and themes beside it, so a release ships the whole tree.
       - name: Package release zip
         if: startsWith(github.ref, 'refs/tags/v')
         shell: pwsh
         run: |
           $pkg = 'OmarchyThemeSystem'
-          git archive --format=tar --prefix="$pkg/" HEAD | tar -xf -
+          if ("v" + (Get-Content VERSION -Raw).Trim() -ne '${{ github.ref_name }}') { throw 'Release tag does not match VERSION' }
+          git archive --format=tar --prefix="$pkg/" HEAD picker themes templates icons LICENSE README.md CHANGELOG.md VERSION Launch-Picker.bat Launch-Picker.vbs | tar -xf -
           Copy-Item dist "$pkg\dist" -Recurse
           Set-Content "$pkg\VERSION" '${{ github.ref_name }}' -NoNewline
           Compress-Archive $pkg "$pkg-win-x64.zip"

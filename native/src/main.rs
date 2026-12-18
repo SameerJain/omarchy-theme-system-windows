@@ -1,181 +1,278 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
-
-use eframe::egui;
-use serde::{Deserialize, Serialize};
+use anyhow::{Context as _, Result, ensure};
+use serde_json::{Value, json};
 use std::{
-    fs,
+    env, fs,
+    io::Write,
     path::{Path, PathBuf},
-    process::Command,
 };
+mod palette;
+use palette::{render, themes};
+mod clients;
+mod desktop;
+mod editors;
+mod picker;
+mod shell;
+mod tray;
+mod updates;
+mod web;
 
-#[derive(Default, Serialize, Deserialize)]
-struct Preferences {
-    theme: Option<String>,
-    #[serde(rename = "changeDaily")]
-    change_daily: bool,
+pub struct Context {
+    pub root: PathBuf,
+    pub home: PathBuf,
+    pub local: PathBuf,
+    pub roaming: PathBuf,
+    pub t: Value,
+    pub restore: bool,
+    pub test: bool,
+    pub preinstall: bool,
+    pub wallpaper: String,
 }
-
-struct Picker {
-    root: PathBuf,
-    themes: Vec<String>,
-    search: String,
-    selected: usize,
-    daily: bool,
-    status: String,
-}
-
-impl Picker {
-    fn new(root: PathBuf) -> Self {
-        let prefs_path = data_dir().join("picker.json");
-        let app_path = data_dir().join("app.json");
-        let prefs = read_json::<Preferences>(&prefs_path).unwrap_or_default();
-        let daily = read_json::<Preferences>(&app_path).is_some_and(|p| p.change_daily);
-        let mut themes = fs::read_dir(root.join("themes"))
-            .into_iter()
-            .flatten()
-            .flatten()
-            .filter(|entry| entry.file_type().is_ok_and(|t| t.is_dir()))
-            .filter(|entry| entry.path().join("colors.toml").is_file())
-            .filter_map(|entry| entry.file_name().into_string().ok())
-            .collect::<Vec<_>>();
-        themes.sort_unstable();
-        let selected = prefs
-            .theme
-            .as_deref()
-            .and_then(|name| themes.iter().position(|t| t == name))
-            .unwrap_or(0);
-        Self {
-            root,
-            themes,
-            search: String::new(),
-            selected,
-            daily,
-            status: "Select a theme, then Apply.".into(),
-        }
-    }
-
-    fn filtered(&self) -> Vec<usize> {
-        let query = self.search.to_lowercase();
-        self.themes
-            .iter()
-            .enumerate()
-            .filter(|(_, name)| query.is_empty() || name.to_lowercase().contains(&query))
-            .map(|(i, _)| i)
-            .collect()
-    }
-
-    fn save_daily(&mut self) {
-        let path = data_dir().join("app.json");
-        let mut prefs =
-            read_json::<serde_json::Value>(&path).unwrap_or_else(|| serde_json::json!({}));
-        prefs["changeDaily"] = serde_json::Value::Bool(self.daily);
-        if self.daily {
-            prefs["lastDailyDate"] = serde_json::Value::String(chrono_today());
-        }
-        if let Err(error) = write_json(&path, &prefs) {
-            self.status = format!("Could not save daily setting: {error}");
-            return;
-        }
-        self.status = if self.daily {
-            "A new random theme every day, starting tomorrow."
-        } else {
-            "Daily theme change is off."
-        }
-        .into();
-    }
-
-    fn apply(&mut self, theme: &str) {
-        let prefs_path = data_dir().join("picker.json");
-        let mut prefs =
-            read_json::<serde_json::Value>(&prefs_path).unwrap_or_else(|| serde_json::json!({}));
-        prefs["theme"] = serde_json::Value::String(theme.to_string());
-        if let Err(error) = write_json(&prefs_path, &prefs) {
-            self.status = format!("Could not save selected theme: {error}");
-            return;
-        }
-        let script = self.root.join("scripts").join("Set-OmarchyTheme.ps1");
-        // shortcut: integration execution remains PowerShell until Rust parity tests pass, upgrade when every integration has fixture coverage.
-        let result = Command::new("powershell.exe")
-            .args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-File"])
-            .arg(script)
-            .args(["-Theme", theme])
-            .spawn();
-        self.status = match result {
-            Ok(_) => format!("Applying {theme}..."),
-            Err(error) => format!("Could not start apply: {error}"),
-        };
-    }
-}
-
-impl eframe::App for Picker {
-    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
-        egui::CentralPanel::default().show(ui, |ui| {
-            ui.heading("Omarchy Theme System for Windows");
-            ui.label("Native picker preview — integrations remain on the tested applier until parity is complete.");
-            ui.add_space(8.0);
-            ui.text_edit_singleline(&mut self.search);
-            ui.add_space(8.0);
-            egui::ScrollArea::vertical().max_height(500.0).show(ui, |ui| {
-                for index in self.filtered() {
-                    let name = &self.themes[index];
-                    if ui.selectable_label(index == self.selected, name).clicked() { self.selected = index; }
-                }
-            });
-            ui.add_space(8.0);
-            if ui.checkbox(&mut self.daily, "New random theme every day").clicked() { self.save_daily(); }
-            ui.horizontal(|ui| {
-                if ui.button("Apply").clicked() { if let Some(theme) = self.themes.get(self.selected).cloned() { self.apply(&theme); } }
-                if ui.button("Close").clicked() { ui.send_viewport_cmd(egui::ViewportCommand::Close); }
-            });
-            ui.label(&self.status);
-        });
-    }
-}
-
 fn data_dir() -> PathBuf {
-    PathBuf::from(std::env::var_os("LOCALAPPDATA").unwrap_or_default()).join("OmarchyThemeSystem")
+    PathBuf::from(env::var_os("LOCALAPPDATA").unwrap()).join("OmarchyThemeSystem")
 }
-
-fn read_json<T: for<'a> Deserialize<'a>>(path: &Path) -> Option<T> {
-    fs::read_to_string(path)
-        .ok()
-        .and_then(|text| serde_json::from_str(&text).ok())
+fn read(path: impl AsRef<Path>) -> Result<String> {
+    Ok(fs::read_to_string(path.as_ref())
+        .with_context(|| path.as_ref().display().to_string())?
+        .trim_start_matches('\u{feff}')
+        .to_owned())
 }
-
-fn write_json<T: Serialize>(path: &Path, value: &T) -> std::io::Result<()> {
-    if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent)?;
+fn prefs(path: impl AsRef<Path>) -> Result<Value> {
+    let path = path.as_ref();
+    if !path.try_exists()? {
+        return Ok(json!({}));
     }
-    fs::write(
-        path,
-        serde_json::to_vec_pretty(value).expect("JSON serialization cannot fail"),
-    )
+    let v: Value =
+        serde_json::from_str(&read(path)?).with_context(|| format!("Check {}", path.display()))?;
+    ensure!(v.is_object(), "Expected JSON object in {}", path.display());
+    Ok(v)
 }
-
-fn chrono_today() -> String {
-    chrono::Local::now().format("%Y-%m-%d").to_string()
+fn write(path: impl AsRef<Path>, data: impl AsRef<[u8]>) -> Result<()> {
+    let path = path.as_ref();
+    let dir = path.parent().context("Missing parent")?;
+    fs::create_dir_all(dir)?;
+    let mut tmp = tempfile::NamedTempFile::new_in(dir)?;
+    tmp.write_all(data.as_ref())?;
+    tmp.persist(path)
+        .with_context(|| path.display().to_string())?;
+    Ok(())
 }
-
-fn main() -> eframe::Result {
-    let mut root = match std::env::current_exe() {
-        Ok(path) => path.parent().map(Path::to_path_buf).unwrap_or_default(),
-        Err(error) => {
-            eprintln!("Could not locate the native app: {error}");
-            return Ok(());
+fn bak(p: &Path) -> PathBuf {
+    let mut b = p.as_os_str().to_owned();
+    b.push(".bak-omarchy");
+    b.into()
+}
+fn backup(path: impl AsRef<Path>) -> Result<()> {
+    let p = path.as_ref();
+    let b = bak(p);
+    if p.try_exists()? && !b.try_exists()? {
+        write(b, fs::read(p)?)?
+    }
+    Ok(())
+}
+fn restore(path: impl AsRef<Path>) -> Result<bool> {
+    let p = path.as_ref();
+    let b = bak(p);
+    if !b.try_exists()? {
+        return Ok(false);
+    }
+    write(p, fs::read(b)?)?;
+    Ok(true)
+}
+fn apps() -> Vec<Value> {
+    serde_json::from_str(include_str!("../../integrations/apps.json")).unwrap()
+}
+fn chosen(p: &Value) -> Result<Vec<String>> {
+    let list: Vec<String> =
+        serde_json::from_value(p["apps"].clone()).context("Choose apps in the picker first")?;
+    ensure!(!list.is_empty(), "Choose at least one app");
+    Ok(list)
+}
+fn selected(p: &Value) -> &str {
+    p["theme"]
+        .as_str()
+        .or_else(|| p["theme"][0].as_str())
+        .unwrap_or("tokyo-night")
+}
+fn apply_saved(root: &Path, theme: &str, preinstall: bool) -> Result<()> {
+    let p = prefs(data_dir().join("picker.json"))?;
+    let keys = if preinstall { vec![] } else { chosen(&p)? };
+    apply(root, theme, &keys, "", false, preinstall, |_| {})
+}
+fn apply(
+    root: &Path,
+    theme: &str,
+    keys: &[String],
+    wallpaper: &str,
+    reset: bool,
+    preinstall: bool,
+    progress: impl Fn(&str),
+) -> Result<()> {
+    let defs = apps();
+    ensure!(
+        preinstall
+            || (!keys.is_empty() && keys.iter().all(|k| defs.iter().any(|d| d["key"] == *k))),
+        "Invalid app selection"
+    );
+    let test = env::var_os("OMARCHY_TEST").is_some();
+    if !test && !preinstall {
+        prefs(data_dir().join("picker.json"))?;
+    }
+    ensure!(
+        wallpaper.is_empty()
+            || wallpaper.eq_ignore_ascii_case("keep")
+            || Path::new(wallpaper).is_file(),
+        "Wallpaper file not found"
+    );
+    let local = PathBuf::from(env::var("LOCALAPPDATA")?);
+    fs::create_dir_all(data_dir())?;
+    let lock = fs::File::create(data_dir().join("apply.lock"))?;
+    lock.try_lock().context("Another theme change is running")?;
+    let mut palettes = themes(root)?;
+    if !preinstall {
+        if reset {
+            palettes.truncate(1)
+        } else {
+            palettes.retain(|t| t["name"] == theme);
+            ensure!(palettes.len() == 1, "Unknown theme {theme}")
         }
-    };
-    while !root.join("themes").is_dir() && root.pop() {}
-    if !root.join("themes").is_dir() {
-        eprintln!("Could not find themes next to the native app");
+    }
+    let mut errors = vec![];
+    for t in palettes {
+        let c = Context {
+            root: root.into(),
+            home: env::var("USERPROFILE")?.into(),
+            local: local.clone(),
+            roaming: env::var("APPDATA")?.into(),
+            t,
+            restore: reset,
+            test,
+            preinstall,
+            wallpaper: wallpaper.into(),
+        };
+        for def in &defs {
+            let key = def["key"].as_str().unwrap();
+            if preinstall {
+                if !matches!(
+                    key,
+                    "terminal" | "vscode" | "cursor" | "obsidian" | "btop" | "opencode"
+                ) {
+                    continue;
+                }
+            } else if !keys.iter().any(|k| k == key) {
+                continue;
+            }
+            progress(def["label"].as_str().unwrap());
+            let action = match key {
+                "windows" | "icons" | "console" | "office" => desktop::run,
+                "discord" | "obsidian" | "qbittorrent" | "flow" | "powertoys" => clients::run,
+                "vscode" | "cursor" | "jetbrains" | "nvim" | "terminal" => editors::run,
+                "chrome" | "chromium" | "edge" | "brave" | "firefox" | "zen" | "thunderbird"
+                | "omarchywm" | "rainmeter" | "spotify" => web::run,
+                _ => shell::run,
+            };
+            if let Err(e) = action(&c, key) {
+                errors.push(format!("{key}: {e:#}"))
+            }
+        }
+    }
+    if !preinstall && !test && errors.len() < keys.len() {
+        let file = data_dir().join("picker.json");
+        let mut p = prefs(&file)?;
+        if !reset {
+            p["theme"] = json!(theme)
+        }
+        p["apps"] = json!(keys);
+        write(file, p.to_string())?;
+    }
+    ensure!(
+        errors.is_empty(),
+        "{} app(s) need attention, the rest are done\n{}",
+        errors.len(),
+        errors.join("\n")
+    );
+    Ok(())
+}
+fn start() -> Result<()> {
+    let exe = env::current_exe()?;
+    let root = exe
+        .ancestors()
+        .skip(1)
+        .take(5)
+        .find(|p| p.join("themes").is_dir() && p.join("VERSION").is_file())
+        .context("Keep dist next to themes and VERSION")?;
+    let args: Vec<String> = env::args().skip(1).collect();
+    if web::browser_setup(&args)? {
         return Ok(());
     }
-    let options = eframe::NativeOptions {
-        viewport: egui::ViewportBuilder::default().with_inner_size([920.0, 760.0]),
-        ..Default::default()
+    let has = |s: &str| args.iter().any(|a| a.eq_ignore_ascii_case(s));
+    let arg = |s: &str| {
+        args.windows(2)
+            .find(|a| a[0].eq_ignore_ascii_case(s))
+            .map(|a| a[1].as_str())
+            .unwrap_or("")
     };
-    eframe::run_native(
-        "Omarchy Theme System for Windows",
-        options,
-        Box::new(|_cc| Ok(Box::new(Picker::new(root)))),
-    )
+    if has("--picker") || has("--smoke") {
+        return picker::open(root, has("--smoke"));
+    }
+    if has("--install") {
+        return updates::install(root, arg("--install")).map(|_| ());
+    }
+    if has("--apply") || has("-Restore") || has("-Theme") || has("-Preinstall") {
+        let keys = arg("-Apps")
+            .split(',')
+            .map(String::from)
+            .collect::<Vec<_>>();
+        return apply(
+            root,
+            arg("-Theme"),
+            &keys,
+            arg("-Wallpaper"),
+            has("-Restore"),
+            has("-Preinstall"),
+            |s| println!("{s}"),
+        );
+    }
+    tray::start(root)
+}
+fn main() {
+    if let Err(e) = start() {
+        eprintln!("{e:#}");
+        let _ = write(data_dir().join("error.log"), format!("{e:#}"));
+        std::process::exit(1)
+    }
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn prefs_migration() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("prefs");
+        write(
+            &path,
+            "\u{feff}".to_owned() + r#"{"theme":["nord"],"apps":["vscode"]}"#,
+        )?;
+        let p = prefs(&path)?;
+        assert_eq!(selected(&p), "nord");
+        assert_eq!(chosen(&p)?, ["vscode"]);
+        for bad in [json!({}), json!({"apps":[]}), json!({"apps":true})] {
+            assert!(chosen(&bad).is_err())
+        }
+        write(&path, "[")?;
+        assert!(prefs(path).is_err());
+        Ok(())
+    }
+    #[test]
+    fn first_backup_survives() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("a");
+        write(&path, [255])?;
+        backup(&path)?;
+        write(&path, "b")?;
+        backup(&path)?;
+        assert!(restore(&path)?);
+        assert_eq!(fs::read(path)?, [255]);
+        Ok(())
+    }
 }

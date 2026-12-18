@@ -1,5 +1,13 @@
 # Changelog
 
+## 2.0.0
+
+- The picker, tray, theme engine, updater and app integrations now run in one Rust executable. Keep the themes, templates and icons beside the dist folder.
+- Search both collections, preview a wallpaper, choose apps and apply. The daily checkbox stays above the list as you scroll.
+- Existing picker choices, daily settings, local backups and desktop restore data carry over. A missing app selection stops a change. Open the picker and save a selection first.
+- If one app fails during a theme change, the rest still finish, and Details names the one that failed.
+- The old PowerShell and C# app code is gone. The 1.3.2 release is still there if you need to go back.
+
 ## 1.3.2
 
 - The picker has a **New random theme every day** checkbox. It is the same setting as **Change theme daily** in the tray menu, and turning it on also turns on Start with Windows so the tray app can do the switch.

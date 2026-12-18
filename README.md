@@ -1,7 +1,7 @@
 # Omarchy Theme System for Windows
 
-An Omarchy-inspired Windows theme picker. It is a PowerShell/WPF utility with
-no third-party runtime dependency. Themes use Omarchy's own theme folder format,
+The Windows picker, tray, updater and app integrations run in Rust.
+Themes use Omarchy's own theme folder format,
 so community Omarchy themes install straight from their GitHub URL.
 
 ## Install
@@ -14,25 +14,26 @@ self-contained; no .NET Desktop Runtime install is required. Or build from sourc
 ```powershell
 git clone https://github.com/SameerJain/omarchy-theme-system-windows.git
 cd omarchy-theme-system-windows
-dotnet publish app\OmarchyThemeSystem.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -o dist
+cargo build --locked --release --manifest-path native/Cargo.toml
+New-Item dist -ItemType Directory -Force
+Copy-Item native/target/release/omarchy-theme-system.exe dist/OmarchyThemeSystem.exe
 dist\OmarchyThemeSystem.exe
 ```
 
 The desktop shortcut uses `Ctrl+Alt+O` and targets the native GUI launcher, so
-the app opens without a terminal window. For a source checkout, use
-`Launch-Picker.vbs` or build the launcher with `dotnet publish`.
-The picker’s **Update** button runs a fast-forward-only Git update for a clone,
-or downloads the latest release zip for a release install, then relaunches the
-app. It never overwrites machine-local restore data or logs.
+the app opens without a terminal window. For a source checkout, build with
+stable Rust and the Windows MSVC build tools. Run `git pull --ff-only` and rebuild to update.
+On a release install, **Update** downloads the release and checks its SHA-256
+before installation. Exit the tray app and reopen it to use the new version.
+Keep the factory folder and your .bak-omarchy files for restore.
 
-Pushing a `v*` tag builds the launcher, packages it with the picker, scripts,
+Pushing a `v*` tag builds the executable, packages it with templates, icons,
 and themes, and publishes the zip as a GitHub Release.
 
-![Omarchy Theme System for Windows picker](screenshots/picker.png)
 
 Coordinated Omarchy-style theming across the whole PC. One theme switch updates
-everything below. The **Omarchy** strip is Omarchy's own palettes
-(`omacom/omarchy` quattro branch); the **Non-Omarchy** strip is fan-made
+everything below. The **Omarchy** list is Omarchy's own palettes
+(`omacom/omarchy` quattro branch); the **Non-Omarchy** list is fan-made
 themes (see Themes below).
 **88 themes (29 Omarchy + 59 Non-Omarchy), 180 wallpapers, 264 icons.**
 
@@ -45,41 +46,37 @@ themes (see Themes below).
   the same setting) and **Pre-install all themes** (all VS Code/Cursor
   extensions, OpenCode themes, Obsidian snippets, btop themes and Windows
   Terminal schemes, without switching your current look). On launch it also
-  checks GitHub quietly and shows a balloon tip if a newer release exists.
+  checks GitHub quietly and shows a notice if a newer release exists.
   It adds itself to the
   Start menu and to Apps & features (Uninstall there removes what it added).
 - Or use the Desktop shortcut **Omarchy Theme System for Windows**
   (`Ctrl+Alt+O`), or run `Launch-Picker.vbs` from a source checkout. Only one
   picker opens at a time.
-- While a theme applies, the picker shows a progress bar with the app it is on.
+- While a theme applies, the picker shows the current app. Open **Details** for the log.
 ```powershell
-powershell -ExecutionPolicy Bypass -File "$HOME\omarchy-theme-system-windows\picker\OmarchyPicker.ps1"
+dist\OmarchyThemeSystem.exe
 ```
 Type to search, browse with the arrow keys, and press Enter to apply (Esc
-closes). The window opens instantly even with every theme listed: wallpaper
-previews decode a few at a time after it is up. Pick **<< Normal** to put back your pre-Omarchy look. Choose a
+closes). Wallpaper previews load in the background. Choose **Restore originals** to put back your pre-Omarchy look. Choose a
 wallpaper with live preview, tick the apps, hit **Apply**. The picker remembers
-your last theme and ticked apps, and the status line sums up which apps were
-done, skipped, or need a restart or admin rights.
+your last successful selection. Hover over an app for detection and restart details.
 
 To add a community theme, paste its GitHub URL (for example one listed in
 [awesome-omarchy](https://github.com/Wheel-Smith/awesome-omarchy)) into the box
-at the bottom and press **Install theme**. From the command line:
+under **Install theme** and press **Install**. From the command line:
 ```powershell
-powershell -ExecutionPolicy Bypass -File scripts\Install-OmarchyTheme.ps1 -Url https://github.com/owner/omarchy-name-theme
+dist\OmarchyThemeSystem.exe --install https://github.com/owner/omarchy-name-theme
 ```
-Installed themes land in the **Non-Omarchy** strip of the picker and tray
+Installed themes land in the **Non-Omarchy** list of the picker and tray
 menu. A theme's `neovim.lua` is a LazyVim plugin spec that Neovim runs, so only
 install themes you trust, as on Omarchy itself.
 Direct (no GUI):
 ```powershell
-powershell -ExecutionPolicy Bypass -File "$HOME\omarchy-theme-system-windows\scripts\Set-OmarchyTheme.ps1" -Theme nord
-powershell -ExecutionPolicy Bypass -File "$HOME\omarchy-theme-system-windows\scripts\Set-OmarchyTheme.ps1" -Theme nord -Apps terminal,vscode -Wallpaper keep
-powershell -ExecutionPolicy Bypass -File "$HOME\omarchy-theme-system-windows\scripts\Set-OmarchyTheme.ps1" -Restore
-powershell -ExecutionPolicy Bypass -File "$HOME\omarchy-theme-system-windows\scripts\Set-OmarchyTheme.ps1" -Restore -Apps flow,obsidian
+dist\OmarchyThemeSystem.exe -Theme nord -Apps terminal,vscode -Wallpaper keep
+dist\OmarchyThemeSystem.exe -Restore -Apps flow,obsidian
 ```
 
-## What gets themed (verified working, apply -> restore -> re-apply tested)
+## What gets themed
 - **Windows Terminal** — scheme `Omarchy <Name>`, set as default. Works with
   Store, Preview and unpackaged installs (each keeps settings.json in a
   different folder); pre-install puts every theme's scheme in, keeping yours.
@@ -89,7 +86,7 @@ powershell -ExecutionPolicy Bypass -File "$HOME\omarchy-theme-system-windows\scr
   `colorCustomizations` stay as they are. The six themes with no upstream editor
   theme (anduril-bluechip, jade-horse, last-horizon, lupine, solitude, starship)
   get a generated local palette extension (`omarchy-local.palette-themes`),
-  built offline from the palette by `scripts\Build-EditorThemes.ps1`.
+  built offline from the palette by the native editor integration.
 - **Cursor** — same theme-name treatment as VS Code (it shares the settings format),
   including the generated palette extension and the copy-from-VS-Code fallback
   for marketplace-only themes.
@@ -116,7 +113,7 @@ powershell -ExecutionPolicy Bypass -File "$HOME\omarchy-theme-system-windows\scr
   the first apply asks Windows for admin once to let you write those keys;
   later switches never prompt.
 - **Zen Browser** — writes a backed-up `userChrome.css` block that themes Zen's
-  sidebars, tab strip, URL bar, toolbar, selection, and status panel. Restart
+  sidebars, tab list, URL bar, toolbar, selection, and status panel. Restart
   Zen after applying so Firefox chrome reloads the stylesheet.
 - **Firefox and Thunderbird** — same backed-up `userChrome.css` block as Zen,
   for every profile. Restart them after applying.
@@ -256,7 +253,8 @@ Use the install box above to add any other fan theme; it lands in this
 section.
 
 ## Backups
-Every touched file keeps a `.bak-omarchy` copy beside it. Delete them when happy.
+Keep the original `.bak-omarchy` files, the factory folder and app-specific backups.
+Removing them can prevent restore.
 
 ## Layout
 ```
@@ -267,24 +265,19 @@ omarchy-theme-system-windows/
                  windows.json (Windows-only extras: backgroundDark, display
                  name, section — omarchy or non-omarchy)
   templates/     Omarchy's app templates (Obsidian, btop, Chromium)
-  integrations/  one <app>.ps1 per app; apps.json lists labels, detection, order
-  scripts/       Set-OmarchyTheme.ps1 (-Theme/-RestartApps/-Apps/-Restore/-Wallpaper/-Preinstall),
-                 Install-OmarchyTheme.ps1, Update-OmarchyThemePicker.ps1,
-                 Build-EditorThemes.ps1 (offline VSIX for themes without an
-                 upstream editor theme), Build-Msix.ps1 (full-trust MSIX packager)
-  picker/        OmarchyPicker.ps1
+  native/src/    Rust picker, tray, updater, palette parser and integrations
+  integrations/  apps.json lists labels, detection and order
+  scripts/       MSIX packaging
   icons/         generated folder/recycle/this-pc icons per theme
-  tests/         Test-Parse, Test-Themes (colors + contrast), Test-Desktop
-                 (Zebar/GlazeWM colors for all themes + restore), Test-ApplyRestore
-                 (sandboxed apply twice, then restore must return the originals)
+  tests/         sandboxed native apply/restore check and release validation
   factory/       local-only restore baseline (not committed)
   vendor/        optional tiling WM dependency instructions
-  app/           native WinExe launcher source
+  app/           Windows icon
 ```
 
 ## Adding an app
-Add `integrations/<app>.ps1` (it runs with `$T` the theme, `$Restore`, and the
-applier's helpers such as `Backup-File`), then add an entry to
+Add the handler to the matching module in `native/src`, route the app key in
+`main.rs`, then add an entry to
 `integrations/apps.json` with its key, label, detection expression and an
 optional note. Add a sample config to `tests/Test-ApplyRestore.ps1` so CI
 checks apply and restore.

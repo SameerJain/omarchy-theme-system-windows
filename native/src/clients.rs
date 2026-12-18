@@ -1,0 +1,947 @@
+use crate::{Context, backup, read, render, restore, write};
+use anyhow::{Context as _, Result, bail, ensure};
+use serde_json::{Value, json};
+use std::{
+    collections::BTreeSet,
+    fs,
+    path::{Path, PathBuf},
+};
+
+pub fn run(c: &Context, key: &str) -> Result<()> {
+    if c.preinstall && key != "obsidian" {
+        return Ok(());
+    }
+    match key {
+        "discord" => discord(c),
+        "obsidian" => obsidian(c),
+        "qbittorrent" => qbittorrent(c),
+        "flow" | "powertoys" => launcher(c, key),
+        _ => bail!("Unknown client: {key}"),
+    }
+}
+
+fn mode(c: &Context) -> &'static str {
+    if c.t["windows"]["personalizeAppsLight"] == 1 {
+        "light"
+    } else {
+        "dark"
+    }
+}
+
+fn settings(path: &Path) -> Result<Value> {
+    if !path.try_exists()? {
+        return Ok(json!({}));
+    }
+    let value: Value = serde_json::from_str(&read(path)?)
+        .with_context(|| format!("Invalid JSON in {}", path.display()))?;
+    ensure!(value.is_object(), "Expected object in {}", path.display());
+    Ok(value)
+}
+
+fn original(path: &Path) -> Result<Option<Value>> {
+    let mut name = path.as_os_str().to_owned();
+    name.push(".bak-omarchy");
+    let path = Path::new(&name);
+    path.try_exists()?.then(|| settings(path)).transpose()
+}
+
+fn reset(obj: &mut Value, key: &str, old: &Value) {
+    if let Some(v) = old.get(key) {
+        obj[key] = v.clone();
+    } else if let Some(map) = obj.as_object_mut() {
+        map.remove(key);
+    }
+}
+
+// Probe before closing a client, then merge again after it flushes its settings.
+fn edit(
+    c: &Context,
+    path: &Path,
+    client: &mut Client,
+    update: impl Fn(&mut Value) -> Result<()>,
+) -> Result<()> {
+    let mut stopped = false;
+    loop {
+        let before = settings(path)?;
+        let mut next = before.clone();
+        update(&mut next)?;
+        if next == before {
+            return Ok(());
+        }
+        if !c.test && !client.names.is_empty() && !stopped && client.stop()? {
+            stopped = true;
+            continue;
+        }
+        if !c.restore {
+            backup(path)?;
+        }
+        write(path, serde_json::to_vec_pretty(&next)?)?;
+        return Ok(());
+    }
+}
+
+fn baseline(c: &Context, key: &str) -> Result<Option<Value>> {
+    if c.test {
+        return Ok(None);
+    }
+    let data = settings(&c.root.join("factory/baseline.json"))?;
+    Ok(data["observedOriginals"]
+        .get(key)
+        .filter(|v| v.is_string())
+        .cloned())
+}
+
+fn launcher(c: &Context, key: &str) -> Result<()> {
+    let flow = key == "flow";
+    let (path, field) = if flow {
+        (
+            c.roaming.join("FlowLauncher/Settings/Settings.json"),
+            "Theme",
+        )
+    } else {
+        (c.local.join("Microsoft/PowerToys/settings.json"), "theme")
+    };
+    if !path.is_file() || (!flow && read(&path)?.trim().is_empty()) {
+        return Ok(());
+    }
+    if !flow && c.restore && restore(&path)? {
+        return Ok(());
+    }
+    let old = if c.restore { original(&path)? } else { None };
+    let fallback = if c.restore && old.is_none() {
+        baseline(
+            c,
+            if flow {
+                "flowLauncherTheme"
+            } else {
+                "powertoysTheme"
+            },
+        )?
+    } else {
+        None
+    };
+    let mut client = Client::new(if flow { &["Flow.Launcher.exe"] } else { &[] });
+    edit(c, &path, &mut client, |v| {
+        if let Some(orig) = &old {
+            reset(v, field, orig);
+        } else if let Some(theme) = &fallback {
+            v[field] = theme.clone();
+        } else if !c.restore {
+            v[field] = if flow {
+                json!(
+                    c.t["flowLauncher"]["theme"]
+                        .as_str()
+                        .context("Missing Flow theme")?
+                )
+            } else {
+                json!(mode(c))
+            };
+        }
+        Ok(())
+    })
+}
+
+fn switch_list(
+    v: &mut Value,
+    field: &str,
+    prefix: &str,
+    suffix: &str,
+    add: Option<&str>,
+    old: &Value,
+) -> Result<bool> {
+    let mut items = match v.get(field) {
+        None | Some(Value::Null) => vec![],
+        Some(Value::Array(a)) => a.clone(),
+        _ => bail!("Expected array in {field}"),
+    };
+    let n = items.len();
+    items.retain(|item| {
+        !item.as_str().is_some_and(|name| {
+            let name = name.to_ascii_lowercase();
+            name.starts_with(prefix) && name.ends_with(suffix)
+        })
+    });
+    let removed = n != items.len();
+    if let Some(name) = add {
+        items.push(json!(name));
+    } else if !removed {
+        return Ok(false);
+    }
+    if items.is_empty() && old.get(field).is_none() {
+        v.as_object_mut().unwrap().remove(field);
+    } else {
+        v[field] = Value::Array(items);
+    }
+    Ok(removed)
+}
+
+fn obsidian(c: &Context) -> Result<()> {
+    let registry = settings(&c.roaming.join("obsidian/obsidian.json"))?;
+    let Some(vaults) = registry["vaults"].as_object() else {
+        return Ok(());
+    };
+    let dirs: BTreeSet<_> = vaults
+        .values()
+        .filter_map(|v| v["path"].as_str())
+        .map(Path::new)
+        .filter(|p| p.is_absolute())
+        .map(|p| p.join(".obsidian"))
+        .filter(|p| p.is_dir())
+        .collect();
+    let mut client = Client::new(&["Obsidian.exe"]);
+    let mut snippet = None;
+    if !c.restore && !dirs.is_empty() {
+        let name = c.t["name"].as_str().context("Missing theme name")?;
+        ensure!(
+            !name.is_empty() && !name.contains(['/', '\\', ':']),
+            "Invalid theme name"
+        );
+        let id = format!("omarchy-{name}");
+        let css = render(c, "obsidian.css.tpl")?;
+        for dir in &dirs {
+            let file = dir.join("snippets").join(format!("{id}.css"));
+            if !file.try_exists()? || read(&file)? != css {
+                write(file, &css)?;
+            }
+        }
+        snippet = Some(id);
+    }
+    if c.preinstall {
+        return Ok(());
+    }
+    for dir in dirs {
+        let appearance = dir.join("appearance.json");
+        if !appearance.is_file() {
+            continue;
+        }
+        let old = if c.restore {
+            original(&appearance)?
+        } else {
+            None
+        };
+        let empty = json!({});
+        let before = old.as_ref().unwrap_or(&empty);
+        edit(c, &appearance, &mut client, |v| {
+            let removed = switch_list(
+                v,
+                "enabledCssSnippets",
+                "omarchy-",
+                "",
+                snippet.as_deref(),
+                before,
+            )?;
+            if !c.restore {
+                v["baseTheme"] = json!(mode(c));
+            } else if removed || old.is_some() {
+                reset(v, "baseTheme", before);
+            }
+            Ok(())
+        })?;
+        let app = dir.join("app.json");
+        if app.is_file() {
+            let old = if c.restore { original(&app)? } else { None };
+            edit(c, &app, &mut client, |v| {
+                if !c.restore {
+                    v["baseTheme"] = json!(mode(c));
+                } else if let Some(orig) = &old {
+                    reset(v, "baseTheme", orig);
+                } else if let Some(theme) = baseline(c, "obsidianAppBaseTheme")? {
+                    v["baseTheme"] = theme;
+                }
+                Ok(())
+            })?;
+        }
+    }
+    Ok(())
+}
+
+use std::os::windows::{
+    ffi::OsStringExt,
+    io::{AsRawHandle, FromRawHandle, OwnedHandle},
+};
+use windows_sys::Win32::{
+    Foundation::{ERROR_NO_MORE_FILES, HWND, INVALID_HANDLE_VALUE, LPARAM, WAIT_OBJECT_0},
+    System::{Diagnostics::ToolHelp::*, RemoteDesktop::ProcessIdToSessionId, Threading::*},
+    UI::WindowsAndMessaging::{
+        EnumWindows, GetWindowThreadProcessId, IsWindowVisible, PostMessageW, WM_CLOSE,
+    },
+};
+
+struct Client {
+    names: &'static [&'static str],
+    reopen: BTreeSet<PathBuf>,
+}
+
+struct Process {
+    id: u32,
+    exe: PathBuf,
+    handle: OwnedHandle,
+}
+
+fn session(pid: u32) -> Result<u32> {
+    let mut id = 0;
+    if unsafe { ProcessIdToSessionId(pid, &mut id) } == 0 {
+        return Err(std::io::Error::last_os_error().into());
+    }
+    Ok(id)
+}
+
+fn phoenix(path: &Path) -> bool {
+    path.iter().any(|s| {
+        s.to_string_lossy()
+            .to_ascii_lowercase()
+            .starts_with("phoenix-")
+    })
+}
+
+impl Client {
+    fn new(names: &'static [&'static str]) -> Self {
+        Self {
+            names,
+            reopen: BTreeSet::new(),
+        }
+    }
+
+    fn matches(&self, name: &str) -> bool {
+        self.names.iter().any(|n| n.eq_ignore_ascii_case(name))
+    }
+
+    fn running(&self) -> Result<Vec<Process>> {
+        let mut found = Vec::new();
+        // Keep the handles through shutdown so a recycled PID can't target another app.
+        unsafe {
+            let current = session(GetCurrentProcessId())?;
+            let snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+            if snapshot == INVALID_HANDLE_VALUE {
+                return Err(std::io::Error::last_os_error().into());
+            }
+            let snapshot = OwnedHandle::from_raw_handle(snapshot);
+            let mut entry = PROCESSENTRY32W::default();
+            entry.dwSize = std::mem::size_of_val(&entry) as u32;
+            let mut ok = Process32FirstW(snapshot.as_raw_handle(), &mut entry);
+            while ok != 0 {
+                let pid = entry.th32ProcessID;
+                let len = entry
+                    .szExeFile
+                    .iter()
+                    .position(|&x| x == 0)
+                    .unwrap_or(entry.szExeFile.len());
+                if self.matches(&String::from_utf16_lossy(&entry.szExeFile[..len]))
+                    && session(pid)? == current
+                {
+                    let mut rights = PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_SYNCHRONIZE;
+                    if !self.matches("qbittorrent.exe") && !self.matches("Obsidian.exe") {
+                        rights |= PROCESS_TERMINATE;
+                    }
+                    let raw = OpenProcess(rights, 0, pid);
+                    if raw.is_null() {
+                        return Err(std::io::Error::last_os_error().into());
+                    }
+                    let handle = OwnedHandle::from_raw_handle(raw);
+                    let mut buf = vec![0; 32768];
+                    let mut size = buf.len() as u32;
+                    if QueryFullProcessImageNameW(raw, 0, buf.as_mut_ptr(), &mut size) == 0 {
+                        return Err(std::io::Error::last_os_error().into());
+                    }
+                    let exe = PathBuf::from(std::ffi::OsString::from_wide(&buf[..size as usize]));
+                    ensure!(
+                        exe.file_name()
+                            .and_then(|n| n.to_str())
+                            .is_some_and(|n| self.matches(n)),
+                        "Process changed during lookup"
+                    );
+                    if !self.matches("Discord.exe") || !phoenix(&exe) {
+                        found.push(Process {
+                            id: pid,
+                            exe,
+                            handle,
+                        });
+                    }
+                }
+                ok = Process32NextW(snapshot.as_raw_handle(), &mut entry);
+            }
+            let err = std::io::Error::last_os_error();
+            if err.raw_os_error() != Some(ERROR_NO_MORE_FILES as i32) {
+                return Err(err.into());
+            }
+        }
+        Ok(found)
+    }
+
+    fn stop(&mut self) -> Result<bool> {
+        let processes = self.running()?;
+        if processes.is_empty() {
+            return Ok(false);
+        }
+        let gentle = self.matches("Obsidian.exe");
+        if gentle {
+            unsafe extern "system" fn close(hwnd: HWND, data: LPARAM) -> i32 {
+                unsafe {
+                    let mut pid = 0;
+                    GetWindowThreadProcessId(hwnd, &mut pid);
+                    let processes = &*(data as *const Vec<Process>);
+                    if IsWindowVisible(hwnd) != 0 && processes.iter().any(|p| p.id == pid) {
+                        PostMessageW(hwnd, WM_CLOSE, 0, 0);
+                    }
+                }
+                1
+            }
+            unsafe {
+                EnumWindows(Some(close), &processes as *const _ as LPARAM);
+            }
+        } else {
+            for p in &processes {
+                let h = p.handle.as_raw_handle();
+                unsafe {
+                    if TerminateProcess(h, 0) == 0 && WaitForSingleObject(h, 0) != WAIT_OBJECT_0 {
+                        bail!("Could not close {}", p.exe.display());
+                    }
+                }
+                self.reopen.insert(p.exe.clone());
+            }
+        }
+        let deadline =
+            std::time::Instant::now() + std::time::Duration::from_secs(if gentle { 10 } else { 5 });
+        for p in processes {
+            let ms = deadline
+                .saturating_duration_since(std::time::Instant::now())
+                .as_millis() as u32;
+            ensure!(
+                unsafe { WaitForSingleObject(p.handle.as_raw_handle(), ms) } == WAIT_OBJECT_0,
+                "Please quit {} and retry",
+                p.exe.display()
+            );
+            self.reopen.insert(p.exe);
+        }
+        if !self.running()?.is_empty() {
+            self.reopen.clear();
+            bail!("Client restarted before settings could be saved");
+        }
+        Ok(true)
+    }
+}
+
+impl Drop for Client {
+    fn drop(&mut self) {
+        for exe in &self.reopen {
+            if let Err(err) = std::process::Command::new(exe).spawn() {
+                eprintln!("Unable to reopen {}: {err}", exe.display());
+            }
+        }
+    }
+}
+
+fn qb_ini(ini: &str, path: &str) -> String {
+    let mut output = String::new();
+    let mut preferences = false;
+    let mut inserted = false;
+    let mut enabled = false;
+    let mut selected = false;
+    let lines = format!("General\\CustomUIThemePath={path}\r\nGeneral\\UseCustomUITheme=true\r\n");
+    for line in ini.split_inclusive('\n') {
+        let text = line.trim();
+        if text.starts_with('[') {
+            preferences = text.eq_ignore_ascii_case("[Preferences]");
+            if preferences && !inserted {
+                output.push_str("[Preferences]\r\n");
+                output.push_str(&lines);
+                inserted = true;
+                continue;
+            }
+        }
+        if preferences {
+            if let Some((key, value)) = text.split_once('=') {
+                if key.eq_ignore_ascii_case(r"General\CustomUIThemePath") {
+                    selected = value == path;
+                    continue;
+                }
+                if key.eq_ignore_ascii_case(r"General\UseCustomUITheme") {
+                    enabled = value.eq_ignore_ascii_case("true");
+                    continue;
+                }
+            }
+        }
+        output.push_str(line);
+    }
+    if !inserted {
+        output.push_str("\r\n[Preferences]\r\n");
+        output.push_str(&lines);
+    }
+    if selected && enabled {
+        ini.to_owned()
+    } else {
+        output
+    }
+}
+
+fn qbittorrent(c: &Context) -> Result<()> {
+    let dir = c.roaming.join("qBittorrent");
+    let ini = dir.join("qBittorrent.ini");
+    if !ini.is_file() {
+        return Ok(());
+    }
+    let theme = dir.join("omarchy-theme");
+    let config = theme.join("config.json");
+    let sheet = theme.join("stylesheet.qss");
+    let closed = || -> Result<()> {
+        ensure!(
+            c.test || Client::new(&["qbittorrent.exe"]).running()?.is_empty(),
+            "Quit qBittorrent from the tray and retry"
+        );
+        Ok(())
+    };
+    if c.restore {
+        closed()?;
+        if restore(&ini)? && theme.is_dir() {
+            for file in [config, sheet] {
+                if file.try_exists()? {
+                    fs::remove_file(file)?;
+                }
+            }
+            if fs::read_dir(&theme)?.next().is_none() {
+                fs::remove_dir(theme)?;
+            }
+        }
+        return Ok(());
+    }
+    let t = &c.t;
+    let mut colors = json!({"Palette.Mid": t["extra"]["border"]});
+    for (color, keys) in [
+        ("background", "Palette.Window Palette.Base Palette.Button"),
+        (
+            "backgroundDark",
+            "Palette.AlternateBase Palette.ToolTipBase Palette.Dark Palette.Shadow",
+        ),
+        (
+            "foreground",
+            "Palette.WindowText Palette.Text Palette.ToolTipText Palette.ButtonText Log.Normal",
+        ),
+        ("foregroundBright", "Palette.BrightText"),
+        ("selectionBackground", "Palette.Highlight"),
+        ("selectionForeground", "Palette.HighlightedText"),
+        (
+            "accent",
+            "Palette.Link TransferList.Uploading TransferList.ForcedUploading",
+        ),
+        ("magenta", "Palette.LinkVisited"),
+        (
+            "brightBlack",
+            "Palette.Light Palette.Midlight Palette.WindowTextDisabled Palette.TextDisabled Palette.ButtonTextDisabled Log.Time TransferList.StalledDownloading TransferList.StalledUploading TransferList.PausedDownloading TransferList.PausedUploading",
+        ),
+        ("blue", "Log.Info"),
+        (
+            "yellow",
+            "Log.Warning TransferList.QueuedDownloading TransferList.QueuedUploading TransferList.Allocating",
+        ),
+        (
+            "red",
+            "Log.Critical Log.BannedPeer TransferList.MissingFiles TransferList.Error",
+        ),
+        (
+            "green",
+            "TransferList.Downloading TransferList.DownloadingMetadata TransferList.ForcedDownloading",
+        ),
+        (
+            "cyan",
+            "TransferList.CheckingDownloading TransferList.CheckingUploading TransferList.CheckingResumeData TransferList.Moving",
+        ),
+    ] {
+        for key in keys.split_whitespace() {
+            colors[key] = t[color].clone();
+        }
+    }
+    write(
+        &config,
+        serde_json::to_vec_pretty(&json!({"colors": colors}))?,
+    )?;
+    let get = |k: &str| t[k].as_str().unwrap_or_default();
+    write(
+        sheet,
+        format!(
+            "/* created by Omarchy for Windows: {} */\r\nQWidget {{ background-color: {}; color: {}; selection-background-color: {}; selection-color: {}; }}\r\n",
+            get("displayName"),
+            get("background"),
+            get("foreground"),
+            get("selectionBackground"),
+            get("selectionForeground")
+        ),
+    )?;
+    let before = read(&ini)?;
+    let next = qb_ini(&before, &config.to_string_lossy().replace('\\', "/"));
+    if next != before {
+        closed()?;
+        backup(&ini)?;
+        write(ini, next)?;
+    }
+    Ok(())
+}
+
+fn discord_css(t: &Value) -> Result<String> {
+    let get = |k: &str| t[k].as_str().unwrap_or_default();
+    let bg = get("background");
+    let hex = bg.trim_start_matches('#');
+    ensure!(hex.len() == 6 && hex.is_ascii(), "Invalid background");
+    let [_, r, g, b] = u32::from_str_radix(hex, 16)?
+        .to_be_bytes()
+        .map(|x| x as f64 / 255.);
+    let hi = r.max(g).max(b);
+    let lo = r.min(g).min(b);
+    let delta = hi - lo;
+    let light = (hi + lo) / 2.;
+    let (hue, sat) = if delta == 0. {
+        (0., 0.)
+    } else {
+        let h = if hi == r {
+            (g - b) / delta
+        } else if hi == g {
+            (b - r) / delta + 2.
+        } else {
+            (r - g) / delta + 4.
+        };
+        (
+            (h * 60.).rem_euclid(360.),
+            delta / (1. - (2. * light - 1.).abs()),
+        )
+    };
+    let decimal = |x: f64| {
+        format!("{x:.2}")
+            .trim_end_matches('0')
+            .trim_end_matches('.')
+            .to_owned()
+    };
+    let mut css = format!(
+        r#"/**
+ * @name Omarchy
+ * @author Omarchy Theme System for Windows
+ * @description {} colors from the Omarchy theme picker
+ * @version 1.0.0
+ */
+:root {{ --theme-h: {} !important; --theme-s: {}% !important; --theme-l: {}% !important; }}
+:root, .theme-dark, .theme-light {{ --omarchy-bg: {bg}; --omarchy-bg-dark: {}; --omarchy-fg: {}; --omarchy-muted: {}; --omarchy-accent: {}; --omarchy-selection: {};
+"#,
+        get("displayName").replace("*/", ""),
+        decimal(hue),
+        decimal(sat * 100.),
+        decimal(light * 100.),
+        get("backgroundDark"),
+        get("foregroundBright"),
+        get("muted"),
+        get("accent"),
+        get("selectionBackground")
+    );
+    css.push_str(r#"  --brand-500: var(--omarchy-accent); --brand-560: var(--omarchy-accent); --brand-experiment: var(--omarchy-accent); --brand-experiment-560: var(--omarchy-accent);
+  --text-normal: var(--omarchy-fg); --text-default: var(--omarchy-fg); --text-muted: var(--omarchy-muted); --header-primary: var(--omarchy-fg); --header-secondary: var(--omarchy-muted);
+  --interactive-normal: var(--omarchy-fg); --interactive-active: var(--omarchy-accent); --text-link: var(--omarchy-accent);
+  --omarchy-hover: color-mix(in oklab, var(--omarchy-accent) 14%, transparent); --omarchy-active: color-mix(in oklab, var(--omarchy-accent) 24%, transparent); --omarchy-highlight: color-mix(in oklab, var(--omarchy-accent) 20%, transparent); --omarchy-mention: color-mix(in oklab, var(--omarchy-accent) 30%, transparent);
+  --background-modifier-selected: var(--omarchy-active) !important; --background-modifier-hover: var(--omarchy-hover) !important; --background-modifier-active: var(--omarchy-active) !important;
+  --mention-background: var(--omarchy-mention) !important; --mention-foreground: var(--omarchy-fg) !important;
+  --message-highlight-background-default: var(--omarchy-highlight) !important; --message-highlight-background-hover: var(--omarchy-active) !important;
+  --message-mentioned-background-default: var(--omarchy-highlight) !important; --message-mentioned-background-hover: var(--omarchy-active) !important;
+  --keyword-highlight-background: var(--omarchy-mention) !important;
+  --interactive-background-hover: var(--omarchy-hover) !important; --interactive-background-selected: var(--omarchy-active) !important; --interactive-background-active: var(--omarchy-active) !important;
+  --interactive-text-default: var(--omarchy-fg) !important; --interactive-text-hover: var(--omarchy-fg) !important; --interactive-text-active: var(--omarchy-accent) !important; --interactive-icon-default: var(--omarchy-fg) !important; --interactive-icon-hover: var(--omarchy-fg) !important; --interactive-icon-active: var(--omarchy-accent) !important;
+  --background-base-lowest: var(--omarchy-bg-dark) !important; --background-base-lower: var(--omarchy-bg) !important; --background-base-low: var(--omarchy-bg) !important; }
+.theme-dark ::selection, .theme-light ::selection { background: var(--omarchy-accent) !important; color: var(--omarchy-bg) !important; }
+.custom-theme-background {"#);
+    for suffix in [
+        "",
+        "-lowest",
+        "-lower",
+        "-low",
+        "-high",
+        "-higher",
+        "-highest",
+        "-chat",
+        "-app-frame",
+    ] {
+        css.push_str(&format!(
+            " --background-gradient{suffix}: initial !important;"
+        ));
+    }
+    css.push_str(" }");
+    Ok(css)
+}
+
+fn discord(c: &Context) -> Result<()> {
+    let has_phoenix = c.local.join("Discord-PhoenixData").is_dir();
+    if has_phoenix {
+        println!("Discord Phoenix follows Windows with Appearance > Same as Device Theme");
+    }
+    let mut client = Client::new(&[
+        "Discord.exe",
+        "DiscordPTB.exe",
+        "DiscordCanary.exe",
+        "Vesktop.exe",
+        "Equibop.exe",
+    ]);
+    let mut installed = false;
+    let css = if c.restore {
+        String::new()
+    } else {
+        discord_css(&c.t)?
+    };
+    for name in ["Vencord", "vesktop", "Equicord", "BetterDiscord"] {
+        let dir = c.roaming.join(name);
+        if !dir.is_dir() {
+            continue;
+        }
+        installed = true;
+        let better = name == "BetterDiscord";
+        let themes = dir.join("themes");
+        let suffix = if better { ".theme.css" } else { ".css" };
+        if themes.is_dir() {
+            for entry in fs::read_dir(&themes)? {
+                let entry = entry?;
+                let file = entry.file_name().to_string_lossy().to_ascii_lowercase();
+                if entry.file_type()?.is_file()
+                    && ((file.starts_with("omarchy-") && file.ends_with(suffix))
+                        || (c.restore && file == format!("omarchy{suffix}")))
+                {
+                    fs::remove_file(entry.path())?;
+                }
+            }
+        }
+        if !c.restore {
+            write(themes.join(format!("omarchy{suffix}")), &css)?;
+        }
+        if better {
+            let data = dir.join("data");
+            if !data.is_dir() {
+                continue;
+            }
+            for entry in fs::read_dir(data)? {
+                let entry = entry?;
+                if !entry.file_type()?.is_dir() {
+                    continue;
+                }
+                edit(c, &entry.path().join("themes.json"), &mut client, |v| {
+                    v.as_object_mut()
+                        .unwrap()
+                        .retain(|key, _| !key.to_ascii_lowercase().starts_with("omarchy"));
+                    if !c.restore {
+                        v["Omarchy"] = json!(true);
+                    }
+                    Ok(())
+                })?;
+            }
+            continue;
+        }
+        let path = dir.join("settings/settings.json");
+        let old = if c.restore {
+            original(&path)?.unwrap_or_default()
+        } else {
+            Value::Null
+        };
+        edit(c, &path, &mut client, |v| {
+            let removed = switch_list(
+                v,
+                "enabledThemes",
+                "omarchy",
+                ".css",
+                (!c.restore).then_some("omarchy.css"),
+                &old,
+            )?;
+            if c.restore {
+                if removed || !old.is_null() {
+                    if let Some(plugins) = v.get_mut("plugins") {
+                        ensure!(plugins.is_object(), "Invalid plugins in {}", path.display());
+                        reset(plugins, "ClientTheme", &old["plugins"]);
+                        if plugins.as_object().unwrap().is_empty() && old.get("plugins").is_none() {
+                            v.as_object_mut().unwrap().remove("plugins");
+                        }
+                    }
+                }
+            } else {
+                ensure!(
+                    v["plugins"].is_null() || v["plugins"].is_object(),
+                    "Invalid plugins in {}",
+                    path.display()
+                );
+                let plugin = &mut v["plugins"]["ClientTheme"];
+                if plugin.is_null() {
+                    *plugin = json!({"color":c.t["background"].as_str().unwrap_or_default().trim_start_matches('#')});
+                }
+                ensure!(plugin.is_object(), "Invalid ClientTheme");
+                plugin["enabled"] = json!(true);
+            }
+            Ok(())
+        })?;
+    }
+    if !installed && !has_phoenix && !c.restore {
+        let stage = c.root.join("integrations/discord/generated/omarchy.css");
+        write(&stage, css)?;
+        println!(
+            "Discord CSS staged at {}. Install Vencord (https://vencord.dev/download) or BetterDiscord (https://betterdiscord.app) and reapply.",
+            stage.display()
+        );
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn fixture(root: &Path) -> Context {
+        Context {
+            root: root.into(),
+            home: root.join("home"),
+            local: root.join("local"),
+            roaming: root.join("roaming"),
+            t: json!({"name":"demo","displayName":"Demo","background":"#ff0080","backgroundDark":"#100010",
+                "foreground":"#fffffe","foregroundBright":"#ffffff","muted":"#000000","brightBlack":"#000000",
+                "accent":"#00ffff","selectionBackground":"#acacac","selectionForeground":"#fffaaa",
+                "windows":{"personalizeAppsLight":1},"flowLauncher":{"theme":"Win11Light"},"extra":{"border":"#123456"}}),
+            restore: false,
+            test: true,
+            preinstall: false,
+            wallpaper: String::new(),
+        }
+    }
+
+    #[test]
+    fn discord_switches_live_then_restores_only_its_settings() -> Result<()> {
+        let tmp = tempfile::tempdir()?;
+        let mut c = fixture(tmp.path());
+        let dir = c.roaming.join("Vencord");
+        let path = dir.join("settings/settings.json");
+        let bd = c.roaming.join("BetterDiscord/data/stable/themes.json");
+        let phoenix_file = c.local.join("Discord-PhoenixData/device_prefs.json");
+        write(&phoenix_file, "unchanged")?;
+        write(
+            &path,
+            r#"{"enabledThemes":["mine.css"],"plugins":{"ClientTheme":{"enabled":false,"other":12}}}"#,
+        )?;
+        write(&bd, r#"{"Other":true,"Omarchy old":true}"#)?;
+        write(dir.join("themes/omarchy-old.css"), "obsolete")?;
+        run(&c, "discord")?;
+        let first = settings(&path)?;
+        assert_eq!(first["enabledThemes"], json!(["mine.css", "omarchy.css"]));
+        assert_eq!(first["plugins"]["ClientTheme"]["enabled"], true);
+        assert!(!dir.join("themes/omarchy-old.css").exists());
+        assert_eq!(settings(&bd)?, json!({"Other":true,"Omarchy":true}));
+        let css = dir.join("themes/omarchy.css");
+        assert!(read(&css)?.contains("--theme-h: 329.88"));
+        assert!(read(&css)?.contains("--omarchy-muted: #000000"));
+        c.t["background"] = json!("#000000");
+        run(&c, "discord")?;
+        assert_eq!(settings(&path)?, first);
+        assert!(read(&css)?.contains("--theme-s: 0%"));
+        let mut changed = first;
+        changed["plugins"]["Other"] = json!(true);
+        write(&path, serde_json::to_vec(&changed)?)?;
+        c.restore = true;
+        run(&c, "discord")?;
+        assert_eq!(
+            settings(&path)?,
+            json!({"enabledThemes":["mine.css"],"plugins":{"ClientTheme":{"enabled":false,"other":12},"Other":true}})
+        );
+        assert_eq!(settings(&bd)?, json!({"Other":true}));
+        assert!(!css.exists());
+        assert_eq!(read(phoenix_file)?, "unchanged");
+        assert!(phoenix(Path::new(r"C:\Discord\Phoenix-1.2\Discord.exe")));
+        assert!(!phoenix(Path::new(r"C:\Discord\app-1.2\Discord.exe")));
+        Ok(())
+    }
+
+    #[test]
+    fn preinstall_only_stages_snippets_then_switches_and_restores() -> Result<()> {
+        let tmp = tempfile::tempdir()?;
+        let mut c = fixture(tmp.path());
+        let vault = c.home.join("vault");
+        let dir = vault.join(".obsidian");
+        let appearance = dir.join("appearance.json");
+        let app = dir.join("app.json");
+        write(
+            c.roaming.join("obsidian/obsidian.json"),
+            serde_json::to_vec(&json!({"vaults":{"v":{"path":vault}}}))?,
+        )?;
+        write(
+            c.root.join("templates/obsidian.css.tpl"),
+            "body {color: {{ accent }};}",
+        )?;
+        let before = r#"{"enabledCssSnippets":["mine"],"baseTheme":"system"}"#;
+        write(&appearance, before)?;
+        write(&app, r#"{"baseTheme":"dark"}"#)?;
+        c.preinstall = true;
+        run(&c, "obsidian")?;
+        assert_eq!(read(&appearance)?, before);
+        assert!(original(&appearance)?.is_none());
+        assert!(read(dir.join("snippets/omarchy-demo.css"))?.contains("#00ffff"));
+        c.preinstall = false;
+        run(&c, "obsidian")?;
+        c.t["name"] = json!("other");
+        run(&c, "obsidian")?;
+        assert_eq!(
+            settings(&appearance)?["enabledCssSnippets"],
+            json!(["mine", "omarchy-other"])
+        );
+        assert_eq!(settings(&app)?["baseTheme"], "light");
+        c.restore = true;
+        run(&c, "obsidian")?;
+        assert_eq!(
+            settings(&appearance)?,
+            serde_json::from_str::<Value>(before)?
+        );
+        assert_eq!(settings(&app)?["baseTheme"], "dark");
+        Ok(())
+    }
+
+    #[test]
+    fn qb_updates_only_preferences_and_keeps_unrelated_files() -> Result<()> {
+        let tmp = tempfile::tempdir()?;
+        let mut c = fixture(tmp.path());
+        let dir = c.roaming.join("qBittorrent");
+        let ini = dir.join("qBittorrent.ini");
+        let theme = dir.join("omarchy-theme");
+        let before = "[Other]\nGeneral\\UseCustomUITheme=false\n[Preferences]";
+        write(&ini, before)?;
+        run(&c, "qbittorrent")?;
+        let after = read(&ini)?;
+        assert!(after.starts_with(before));
+        assert!(after.contains("General\\UseCustomUITheme=true"));
+        assert_eq!(
+            settings(&theme.join("config.json"))?["colors"]["Palette.Mid"],
+            "#123456"
+        );
+        run(&c, "qbittorrent")?;
+        assert_eq!(read(&ini)?, after);
+        write(theme.join("mine"), "keep")?;
+        c.restore = true;
+        run(&c, "qbittorrent")?;
+        assert_eq!(read(ini)?, before);
+        assert!(!theme.join("config.json").exists());
+        assert_eq!(read(theme.join("mine"))?, "keep");
+        Ok(())
+    }
+
+    #[test]
+    fn launchers_preserve_invalid_files_and_restore_original_themes() -> Result<()> {
+        let tmp = tempfile::tempdir()?;
+        let mut c = fixture(tmp.path());
+        let flow = c.roaming.join("FlowLauncher/Settings/Settings.json");
+        let toys = c.local.join("Microsoft/PowerToys/settings.json");
+        write(&flow, "[")?;
+        write(&toys, " ")?;
+        assert!(run(&c, "flow").is_err());
+        run(&c, "powertoys")?;
+        assert_eq!(read(&flow)?, "[");
+        assert_eq!(read(&toys)?, " ");
+        write(&flow, r#"{"Theme":"custom"}"#)?;
+        let original = r#"{"theme":"system", "startup":false}"#;
+        write(&toys, original)?;
+        for _ in 0..2 {
+            run(&c, "flow")?;
+            run(&c, "powertoys")?;
+        }
+        assert_eq!(settings(&flow)?["Theme"], "Win11Light");
+        assert_eq!(settings(&toys)?["theme"], "light");
+        write(&flow, r#"{"Theme":"Win11Light","other":true}"#)?;
+        c.restore = true;
+        run(&c, "flow")?;
+        run(&c, "powertoys")?;
+        assert_eq!(settings(&flow)?, json!({"Theme":"custom","other":true}));
+        assert_eq!(read(toys)?, original);
+        Ok(())
+    }
+}

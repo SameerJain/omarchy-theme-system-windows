@@ -21,11 +21,5 @@ jobs:
       - uses: actions/checkout@v4
       - name: Parse
         run: ./tests/Test-Parse.ps1
-      - name: Themes
-        run: ./tests/Test-Themes.ps1
-      - name: Desktop colors and restore
-        run: ./tests/Test-Desktop.ps1
-      - name: Apply and restore in a sandbox
-        run: ./tests/Test-ApplyRestore.ps1
-      - name: Picker smoke test
-        run: ./tests/Test-PickerSmoke.ps1
+      - name: Validate release inputs
+        run: ./tests/Validate-Release.ps1

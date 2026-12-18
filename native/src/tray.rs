@@ -1,0 +1,629 @@
+use anyhow::{Result, ensure};
+use rand::seq::IteratorRandom;
+use serde_json::Value;
+use std::{
+    env,
+    ffi::{OsStr, OsString, c_void},
+    fs, io,
+    os::windows::ffi::{OsStrExt, OsStringExt},
+    path::{Path, PathBuf},
+    process::Command,
+    ptr::{null, null_mut},
+    sync::mpsc::{self, Sender},
+    thread,
+};
+use windows_sys::{
+    Win32::{
+        Foundation::*,
+        System::{Com::*, LibraryLoader::GetModuleHandleW, Threading::CreateMutexW},
+        UI::{HiDpi::*, Shell::*, WindowsAndMessaging::*},
+    },
+    core::{GUID, w},
+};
+use winreg::{RegKey, enums::HKEY_CURRENT_USER};
+
+const NAME: &str = "Omarchy Theme System for Windows";
+const ID: &str = "OmarchyThemeSystem";
+const RUN: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
+const UNINSTALL: &str = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\OmarchyThemeSystem";
+const CLASS: *const u16 = w!("OmarchyThemeSystemTray");
+const CALLBACK: u32 = WM_APP + 1;
+const UPDATE: u32 = WM_APP + 2;
+static NEW_VERSION: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+const DAILY: &str = "changeDaily";
+const RANDOM: &str = "randomizeOnStartup";
+
+fn wide(s: impl AsRef<OsStr>) -> Vec<u16> {
+    s.as_ref().encode_wide().chain([0]).collect()
+}
+
+fn command_line(exe: &Path, flag: &str) -> OsString {
+    let mut cmd = OsString::from("\"");
+    cmd.push(exe);
+    cmd.push("\" ");
+    cmd.push(flag);
+    cmd
+}
+
+fn allow_missing(result: io::Result<()>) -> io::Result<()> {
+    match result {
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
+        other => other,
+    }
+}
+
+pub fn startup(on: bool) -> Result<()> {
+    if env::var_os("OMARCHY_TEST").is_some() {
+        return Ok(());
+    }
+    let (key, _) = RegKey::predef(HKEY_CURRENT_USER).create_subkey(RUN)?;
+    if on {
+        key.set_value(ID, &command_line(&env::current_exe()?, "--startup"))?;
+    } else {
+        allow_missing(key.delete_value(ID))?;
+    }
+    Ok(())
+}
+
+fn shortcut_path() -> Result<PathBuf> {
+    let mut buf = [0; 260];
+    let hr = unsafe {
+        SHGetFolderPathW(
+            null_mut(),
+            CSIDL_PROGRAMS as i32,
+            null_mut(),
+            0,
+            buf.as_mut_ptr(),
+        )
+    };
+    ensure!(hr == 0 && buf[0] != 0, "Cannot locate Start menu ({hr:#x})");
+    let end = buf.iter().position(|&c| c == 0).unwrap_or(buf.len());
+    Ok(PathBuf::from(OsString::from_wide(&buf[..end])).join("Omarchy Theme System.lnk"))
+}
+
+// windows-sys exposes the ShellLink class but not its COM interface methods.
+fn shortcut(exe: &Path) -> Result<()> {
+    type Ptr = *mut c_void;
+    type SetString = unsafe extern "system" fn(Ptr, *const u16) -> i32;
+    #[repr(C)]
+    struct Unknown {
+        query: unsafe extern "system" fn(Ptr, *const GUID, *mut Ptr) -> i32,
+        add_ref: usize,
+        release: unsafe extern "system" fn(Ptr) -> u32,
+    }
+    #[repr(C)]
+    struct ShellLinkW {
+        base: Unknown,
+        get_path_through_get_description: [usize; 4],
+        set_description: SetString,
+        get_directory: usize,
+        set_directory: SetString,
+        get_arguments_through_resolve: [usize; 10],
+        set_path: SetString,
+    }
+    #[repr(C)]
+    struct PersistFile {
+        base: Unknown,
+        get_class_id_dirty_load: [usize; 3],
+        save: unsafe extern "system" fn(Ptr, *const u16, i32) -> i32,
+    }
+    const LINK: GUID = GUID::from_u128(0x000214f9_0000_0000_c000_000000000046);
+    const FILE: GUID = GUID::from_u128(0x0000010b_0000_0000_c000_000000000046);
+    fn check(hr: i32) -> Result<()> {
+        ensure!(hr >= 0, "Start menu shortcut failed ({hr:#x})");
+        Ok(())
+    }
+    let path = shortcut_path()?;
+    unsafe {
+        check(CoInitializeEx(null(), COINIT_APARTMENTTHREADED as u32))?;
+        let mut link = null_mut();
+        let mut file = null_mut();
+        let result = (|| {
+            check(CoCreateInstance(
+                &ShellLink,
+                null_mut(),
+                CLSCTX_INPROC_SERVER,
+                &LINK,
+                &mut link,
+            ))?;
+            let v = &**link.cast::<*const ShellLinkW>();
+            check((v.set_path)(link, wide(exe).as_ptr()))?;
+            check((v.set_directory)(
+                link,
+                wide(exe.parent().unwrap()).as_ptr(),
+            ))?;
+            check((v.set_description)(link, wide(NAME).as_ptr()))?;
+            check((v.base.query)(link, &FILE, &mut file))?;
+            let f = &**file.cast::<*const PersistFile>();
+            check((f.save)(file, wide(path).as_ptr(), 1))
+        })();
+        for obj in [file, link] {
+            if !obj.is_null() {
+                ((**obj.cast::<*const Unknown>()).release)(obj);
+            }
+        }
+        CoUninitialize();
+        result
+    }
+}
+
+fn register(root: &Path) -> Result<()> {
+    let exe = env::current_exe()?;
+    let (key, _) = RegKey::predef(HKEY_CURRENT_USER).create_subkey(UNINSTALL)?;
+    let version = crate::read(root.join("VERSION")).unwrap_or_default();
+    key.set_value("DisplayName", &NAME)?;
+    key.set_value("DisplayIcon", &exe.as_os_str())?;
+    key.set_value("Publisher", &NAME)?;
+    key.set_value("DisplayVersion", &version.trim().trim_start_matches('v'))?;
+    key.set_value("InstallLocation", &root.as_os_str())?;
+    key.set_value("UninstallString", &command_line(&exe, "--uninstall"))?;
+    key.set_value("NoModify", &1u32)?;
+    key.set_value("NoRepair", &1u32)?;
+    shortcut(&exe)
+}
+
+fn uninstall(root: &Path) -> Result<()> {
+    let prompt = w!(
+        "Remove Omarchy Theme System from the Start menu, startup and Apps & features?\n\nYour current look stays. To put back your original look first, use Restore originals in the picker."
+    );
+    unsafe {
+        if MessageBoxW(null_mut(), prompt, wide(NAME).as_ptr(), MB_OKCANCEL) != IDOK {
+            return Ok(());
+        }
+        let hwnd = FindWindowW(CLASS, null());
+        if !hwnd.is_null() {
+            PostMessageW(hwnd, WM_CLOSE, 0, 0);
+        }
+    }
+    startup(false)?;
+    allow_missing(fs::remove_file(shortcut_path()?))?;
+    allow_missing(RegKey::predef(HKEY_CURRENT_USER).delete_subkey_all(UNINSTALL))?;
+    let done = format!("Done. You can now delete the folder:\n{}", root.display());
+    unsafe {
+        MessageBoxW(null_mut(), wide(done).as_ptr(), wide(NAME).as_ptr(), MB_OK);
+    }
+    Command::new(
+        env::var_os("WINDIR")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| PathBuf::from(r"C:\Windows"))
+            .join("explorer.exe"),
+    )
+    .arg(root)
+    .spawn()?;
+    Ok(())
+}
+
+fn picker() -> Result<()> {
+    Command::new(env::current_exe()?).arg("--picker").spawn()?;
+    Ok(())
+}
+
+fn current(p: &Value) -> Option<&str> {
+    match &p["theme"] {
+        Value::Array(a) if a.len() == 1 => a[0].as_str(),
+        theme => theme.as_str(),
+    }
+}
+
+fn random_theme<'a>(themes: &'a [Value], selected: Option<&str>) -> Option<&'a Value> {
+    themes
+        .iter()
+        .filter(|t| t["name"].as_str().is_some_and(|n| Some(n) != selected))
+        .choose(&mut rand::thread_rng())
+}
+
+fn title(t: &Value) -> &str {
+    t["displayName"]
+        .as_str()
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| t["name"].as_str().unwrap_or_default())
+}
+
+fn due(p: &Value, today: &str, login: bool) -> bool {
+    if p[DAILY] == true {
+        p["lastDailyDate"] != today
+    } else {
+        login && p[RANDOM] == true
+    }
+}
+
+enum Job {
+    Theme(String, String),
+    Random,
+    Preinstall,
+}
+
+fn settings() -> Result<Value> {
+    crate::prefs(crate::data_dir().join("app.json"))
+}
+
+fn save(p: &Value) -> Result<()> {
+    crate::write(
+        crate::data_dir().join("app.json"),
+        serde_json::to_vec_pretty(p)?,
+    )
+}
+
+fn schedule(tx: &Sender<Job>, login: bool) -> Result<()> {
+    let mut p = settings()?;
+    let today = chrono::Local::now().date_naive().to_string();
+    if due(&p, &today, login) {
+        if p[DAILY] == true {
+            p["lastDailyDate"] = today.into();
+            save(&p)?;
+        }
+        tx.send(Job::Random)?;
+    }
+    Ok(())
+}
+
+fn toggle(key: &str, tx: &Sender<Job>) -> Result<()> {
+    let mut p = settings()?;
+    let on = p[key] != true;
+    if on {
+        startup(true)?;
+    }
+    p[key] = on.into();
+    if key == DAILY && on {
+        p["lastDailyDate"] = chrono::Local::now().date_naive().to_string().into();
+    }
+    save(&p)?;
+    if key == DAILY && on {
+        tx.send(Job::Random)?;
+    }
+    Ok(())
+}
+
+fn apply(root: &Path, hwnd: HWND, job: Job) -> Result<()> {
+    let preinstall = matches!(job, Job::Preinstall);
+    let (name, label) = match job {
+        Job::Theme(name, label) => (name, label),
+        _ => {
+            let p = crate::prefs(crate::data_dir().join("picker.json"))?;
+            let selected = current(&p);
+            if preinstall {
+                (selected.unwrap_or("tokyo-night").to_owned(), String::new())
+            } else {
+                let themes = crate::themes(root)?;
+                let Some(t) = random_theme(&themes, selected) else {
+                    return Ok(());
+                };
+                (t["name"].as_str().unwrap().to_owned(), title(t).to_owned())
+            }
+        }
+    };
+    if preinstall {
+        notify(hwnd, "Pre-installing all theme assets...");
+    } else {
+        notify(hwnd, &format!("Applying {label}..."));
+    }
+    crate::apply_saved(root, &name, preinstall)?;
+    if preinstall {
+        notify(hwnd, "Pre-install finished");
+    } else {
+        notify(hwnd, &format!("{label} applied"));
+    }
+    Ok(())
+}
+
+fn menu(hwnd: HWND, root: &Path, tx: &Sender<Job>) -> Result<()> {
+    let themes = crate::themes(root)?;
+    let picker_prefs = crate::prefs(crate::data_dir().join("picker.json")).unwrap_or_default();
+    let selected = current(&picker_prefs);
+    let p = settings().unwrap_or_default();
+    let enabled = RegKey::predef(HKEY_CURRENT_USER)
+        .open_subkey(RUN)
+        .and_then(|k| k.get_raw_value(ID))
+        .is_ok();
+
+    struct Menu(HMENU);
+    impl Drop for Menu {
+        fn drop(&mut self) {
+            unsafe {
+                DestroyMenu(self.0);
+            }
+        }
+    }
+    fn item(menu: HMENU, id: usize, label: &str, flags: u32) -> Result<()> {
+        ensure!(
+            unsafe { AppendMenuW(menu, flags, id, wide(label).as_ptr()) } != 0,
+            "Cannot append tray menu item"
+        );
+        Ok(())
+    }
+    let checked = |on| if on { MF_CHECKED } else { MF_UNCHECKED };
+    let m = Menu(unsafe { CreatePopupMenu() });
+    item(m.0, 1, "Open picker", 0)?;
+    item(m.0, 2, "Random theme", 0)?;
+    for (other, label) in [(false, "Omarchy"), (true, "Non-Omarchy")] {
+        let mut sub: HMENU = null_mut();
+        for (i, t) in themes.iter().enumerate() {
+            if (t["section"] == "non-omarchy") != other {
+                continue;
+            }
+            let Some(name) = t["name"].as_str() else {
+                continue;
+            };
+            if sub.is_null() {
+                let child = Menu(unsafe { CreatePopupMenu() });
+                ensure!(!child.0.is_null(), "Cannot create theme menu");
+                item(m.0, child.0 as usize, label, MF_POPUP)?;
+                sub = child.0;
+                std::mem::forget(child); // Parent now owns this submenu.
+            }
+            item(
+                sub,
+                8 + i,
+                &title(t).replace('&', "&&"),
+                checked(Some(name) == selected),
+            )?;
+        }
+    }
+    item(m.0, 0, "", MF_SEPARATOR)?;
+    item(m.0, 3, "Start with Windows", checked(enabled))?;
+    item(
+        m.0,
+        4,
+        "Random theme at startup",
+        checked(p[RANDOM] == true),
+    )?;
+    item(m.0, 5, "Change theme daily", checked(p[DAILY] == true))?;
+    item(m.0, 6, "Pre-install all themes", 0)?;
+    item(m.0, 0, "", MF_SEPARATOR)?;
+    item(m.0, 7, "Exit", 0)?;
+    let choice = unsafe {
+        SetMenuDefaultItem(m.0, 1, 0);
+        let mut pos = POINT::default();
+        GetCursorPos(&mut pos);
+        SetForegroundWindow(hwnd);
+        let id = TrackPopupMenu(
+            m.0,
+            TPM_RETURNCMD | TPM_RIGHTBUTTON,
+            pos.x,
+            pos.y,
+            0,
+            hwnd,
+            null(),
+        );
+        PostMessageW(hwnd, WM_NULL, 0, 0);
+        id
+    };
+    match choice {
+        0 => (),
+        1 => picker()?,
+        2 => tx.send(Job::Random)?,
+        3 => startup(!enabled)?,
+        4 => toggle(RANDOM, tx)?,
+        5 => toggle(DAILY, tx)?,
+        6 => tx.send(Job::Preinstall)?,
+        7 => unsafe { PostQuitMessage(0) },
+        id => {
+            let t = &themes[id as usize - 8];
+            tx.send(Job::Theme(
+                t["name"].as_str().unwrap().to_owned(),
+                title(t).to_owned(),
+            ))?;
+        }
+    }
+    Ok(())
+}
+
+fn icon_data(hwnd: HWND) -> NOTIFYICONDATAW {
+    NOTIFYICONDATAW {
+        cbSize: size_of::<NOTIFYICONDATAW>() as u32,
+        hWnd: hwnd,
+        uID: 1,
+        ..Default::default()
+    }
+}
+
+fn fill(buf: &mut [u16], text: &str) {
+    let n = buf.len() - 1;
+    for (dest, ch) in buf[..n].iter_mut().zip(text.encode_utf16()) {
+        *dest = ch;
+    }
+}
+
+fn notify(hwnd: HWND, text: &str) {
+    let mut data = icon_data(hwnd);
+    data.uFlags = NIF_INFO;
+    fill(&mut data.szInfoTitle, "Omarchy");
+    fill(&mut data.szInfo, text);
+    unsafe {
+        Shell_NotifyIconW(NIM_MODIFY, &data);
+    }
+}
+
+unsafe extern "system" fn window_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
+    unsafe {
+        if msg == WM_CLOSE {
+            PostQuitMessage(0);
+            return 0;
+        }
+        DefWindowProcW(hwnd, msg, wp, lp)
+    }
+}
+
+fn run_tray(root: &Path, login: bool) -> Result<()> {
+    unsafe {
+        // Without this Windows stretches the menu and it looks blurry on scaled displays.
+        SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+        let instance = GetModuleHandleW(null());
+        let class = WNDCLASSW {
+            hInstance: instance,
+            lpszClassName: CLASS,
+            lpfnWndProc: Some(window_proc),
+            ..Default::default()
+        };
+        if RegisterClassW(&class) == 0 {
+            return Err(io::Error::last_os_error().into());
+        }
+        let hwnd = CreateWindowExW(
+            0,
+            CLASS,
+            null(),
+            0,
+            0,
+            0,
+            0,
+            0,
+            null_mut(),
+            null_mut(),
+            instance,
+            null(),
+        );
+        if hwnd.is_null() {
+            return Err(io::Error::last_os_error().into());
+        }
+        let mut icon = icon_data(hwnd);
+        icon.uFlags = NIF_ICON | NIF_MESSAGE | NIF_TIP;
+        icon.uCallbackMessage = CALLBACK;
+        icon.hIcon = LoadIconW(instance, 1 as *const u16);
+        if icon.hIcon.is_null() {
+            icon.hIcon = LoadIconW(null_mut(), IDI_APPLICATION);
+        }
+        fill(&mut icon.szTip, "Omarchy Theme System");
+        let taskbar = RegisterWindowMessageW(w!("TaskbarCreated"));
+        let result = thread::scope(|scope| -> Result<()> {
+            ensure!(
+                SetTimer(hwnd, 1, 60_000, None) != 0,
+                "Cannot start daily timer"
+            );
+            let mut visible = Shell_NotifyIconW(NIM_ADD, &icon) != 0;
+            let (tx, rx) = mpsc::channel();
+            let handle = hwnd as usize;
+            // Drain outstanding applies before the window and mutex are released.
+            scope.spawn(move || {
+                for job in rx {
+                    if let Err(e) = apply(root, handle as HWND, job) {
+                        notify(handle as HWND, &format!("{e:#}"));
+                    }
+                }
+            });
+            let update = &NEW_VERSION;
+            thread::spawn(move || {
+                if let Ok(Some(tag)) = crate::updates::available() {
+                    let _ = update.set(tag);
+                    PostMessageW(handle as HWND, UPDATE, 0, 0);
+                }
+            });
+            let initial = if login { schedule(&tx, true) } else { picker() };
+            if let Err(e) = initial {
+                notify(hwnd, &format!("{e:#}"));
+            }
+            let mut msg = MSG::default();
+            loop {
+                match GetMessageW(&mut msg, null_mut(), 0, 0) {
+                    -1 => return Err(io::Error::last_os_error().into()),
+                    0 => return Ok(()),
+                    _ => (),
+                }
+                let result = match msg.message {
+                    CALLBACK if msg.lParam as u32 == WM_LBUTTONDBLCLK => picker(),
+                    CALLBACK if msg.lParam as u32 == WM_RBUTTONUP => menu(hwnd, root, &tx),
+                    WM_TIMER if msg.wParam == 1 => {
+                        if !visible {
+                            visible = Shell_NotifyIconW(NIM_ADD, &icon) != 0;
+                        }
+                        schedule(&tx, false)
+                    }
+                    UPDATE => {
+                        let tag = NEW_VERSION.get().map_or("", |s| s);
+                        notify(
+                            hwnd,
+                            &format!("{tag} is available. Open the picker and press Update."),
+                        );
+                        Ok(())
+                    }
+                    id if taskbar != 0 && id == taskbar => {
+                        visible = Shell_NotifyIconW(NIM_ADD, &icon) != 0;
+                        Ok(())
+                    }
+                    _ => {
+                        TranslateMessage(&msg);
+                        DispatchMessageW(&msg);
+                        Ok(())
+                    }
+                };
+                if let Err(e) = result {
+                    notify(hwnd, &format!("{e:#}"));
+                }
+            }
+        });
+        Shell_NotifyIconW(NIM_DELETE, &icon);
+        DestroyWindow(hwnd);
+        UnregisterClassW(CLASS, instance);
+        result
+    }
+}
+
+pub fn start(root: &Path) -> Result<()> {
+    if env::var_os("OMARCHY_TEST").is_some() {
+        return Ok(());
+    }
+    if env::args_os().skip(1).any(|a| a == "--uninstall") {
+        return uninstall(root);
+    }
+    let login = env::args_os().skip(1).any(|a| a == "--startup");
+    let mutex = unsafe { CreateMutexW(null(), 0, CLASS) };
+    if mutex.is_null() {
+        return Err(io::Error::last_os_error().into());
+    }
+    let result = if unsafe { GetLastError() } == ERROR_ALREADY_EXISTS {
+        if login { Ok(()) } else { picker() }
+    } else {
+        if let Err(e) = register(root) {
+            eprintln!("Omarchy registration failed: {e:#}");
+        }
+        run_tray(root, login)
+    };
+    unsafe {
+        CloseHandle(mutex);
+    }
+    result
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn daily_wins_over_login_and_rolls_over_at_year_end() {
+        let p =
+            json!({"changeDaily": true, "randomizeOnStartup": true, "lastDailyDate": "2026-12-31"});
+        assert!(!due(&p, "2026-12-31", true));
+        assert!(due(&p, "2027-01-01", false));
+        let login = json!({"randomizeOnStartup": true});
+        assert!(!due(&login, "2027-01-01", false));
+        assert!(due(&login, "2027-01-01", true));
+        assert!(!due(&json!({}), "2027-01-01", true));
+    }
+
+    #[test]
+    fn random_excludes_legacy_selection_and_handles_no_alternative() {
+        let p = json!({"theme": ["tokyo-night"]});
+        let themes = [
+            json!({"name":"tokyo-night"}),
+            json!({"name":"ibm", "displayName":"IBM"}),
+        ];
+        assert_eq!(current(&p), Some("tokyo-night"));
+        assert_eq!(current(&json!({"theme":"ibm"})), Some("ibm"));
+        assert_eq!(current(&json!({"theme":["a","b"]})), None);
+        assert!(random_theme(&themes[..1], current(&p)).is_none());
+        assert_eq!(title(random_theme(&themes, current(&p)).unwrap()), "IBM");
+    }
+
+    #[test]
+    fn registry_commands_quote_only_the_executable() {
+        let exe = Path::new(r"C:\My Apps\Omarchy.exe");
+        assert_eq!(
+            command_line(exe, "--startup"),
+            r#""C:\My Apps\Omarchy.exe" --startup"#
+        );
+        assert_eq!(
+            command_line(exe, "--uninstall"),
+            r#""C:\My Apps\Omarchy.exe" --uninstall"#
+        );
+    }
+}

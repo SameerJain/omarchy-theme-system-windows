@@ -1,0 +1,778 @@
+use crate::{Context, backup, read, render, write};
+use anyhow::{Context as _, Result, ensure};
+use regex::Regex;
+use serde_json::{Value, json};
+use std::{
+    fs,
+    path::{Path, PathBuf},
+    process::Command,
+};
+
+const LOCAL: &str = "omarchy-local.palette-themes";
+const THEME: &str = r#""workbench.colorTheme""#;
+
+pub fn run(c: &Context, key: &str) -> Result<()> {
+    match key {
+        "vscode" | "cursor" => editor(c, key == "cursor"),
+        "terminal" => terminal(c),
+        "jetbrains" | "nvim" if c.preinstall => Ok(()),
+        "jetbrains" => jetbrains(c),
+        "nvim" => nvim(c),
+        _ => anyhow::bail!("Unknown editor {key}"),
+    }
+}
+
+fn original(path: &Path) -> Result<Option<String>> {
+    let bak = crate::bak(path);
+    bak.try_exists()?.then(|| read(bak)).transpose()
+}
+
+fn baseline(c: &Context) -> Result<Value> {
+    let file = c.root.join("factory/baseline.json");
+    if !c.test && file.try_exists()? {
+        let mut base: Value = serde_json::from_str(&read(file)?)?;
+        return Ok(base
+            .get_mut("observedOriginals")
+            .map(Value::take)
+            .unwrap_or_default());
+    }
+    Ok(Value::Null)
+}
+
+// Tokenize strings before comments so URLs and quoted settings stay intact.
+fn edit_theme(raw: &str, wanted: Option<&str>) -> Result<(Option<String>, String)> {
+    let lexer = Regex::new(r#"(?s)//[^\r\n]*|/\*.*?\*/|"(?:\\.|[^"\\])*"|[^\s]"#)?;
+    let tokens: Vec<_> = lexer
+        .find_iter(raw)
+        .filter(|m| !m.as_str().starts_with('/'))
+        .collect();
+    let mut out = raw.to_owned();
+    if tokens.is_empty() {
+        if wanted.is_some() {
+            return edit_theme(&format!("{raw}\n{{}}"), wanted);
+        }
+        return Ok((None, out));
+    }
+    ensure!(
+        tokens[0].as_str() == "{" && tokens.last().unwrap().as_str() == "}",
+        "Expected settings object"
+    );
+    let mut depth = 0;
+    let mut found = None;
+    for (i, tok) in tokens.iter().enumerate() {
+        match tok.as_str() {
+            "{" | "[" => depth += 1,
+            "}" | "]" => depth -= 1,
+            THEME if depth == 1 && tokens[i + 1].as_str() == ":" => found = Some(i),
+            _ => {}
+        }
+    }
+    ensure!(depth == 0, "Unbalanced settings");
+    if let Some(i) = found {
+        let value = tokens.get(i + 2).context("Missing theme value")?;
+        let old = serde_json::from_str::<String>(value.as_str())?;
+        if let Some(name) = wanted {
+            if old != name {
+                out.replace_range(value.range(), &serde_json::to_string(name)?);
+            }
+        } else {
+            let mut start = tokens[i].start();
+            let mut end = value.end();
+            if let Some(comma) = tokens.get(i + 3).filter(|m| m.as_str() == ",") {
+                end = comma.end();
+            } else if tokens[i - 1].as_str() == "," {
+                out.replace_range(tokens[i - 1].range(), "");
+                start -= 1;
+                end -= 1;
+            }
+            let prefix = &out[tokens[0].end()..start];
+            if prefix == "\n  " || prefix == "\r\n  " {
+                start = tokens[0].end();
+            }
+            out.replace_range(start..end, "");
+        }
+        return Ok((Some(old), out));
+    }
+    if let Some(name) = wanted {
+        let nl = if raw.contains("\r\n") { "\r\n" } else { "\n" };
+        let comma = if tokens.len() > 2 { "," } else { "" };
+        out.insert_str(
+            tokens[0].end(),
+            &format!("{nl}  {THEME}: {}{comma}", serde_json::to_string(name)?),
+        );
+    }
+    Ok((None, out))
+}
+
+fn editor(c: &Context, cursor: bool) -> Result<()> {
+    let (cli, app, folder, field) = if cursor {
+        ("cursor", "Cursor", ".cursor", "cursorTheme")
+    } else {
+        ("code", "Code", ".vscode", "vscodeTheme")
+    };
+    let dir = c.home.join(folder).join("extensions");
+    if c.preinstall {
+        if c.test
+            || c.restore
+            || (!dir.exists() && !c.roaming.join(app).exists() && cli_path(cli).is_none())
+        {
+            return Ok(());
+        }
+        // The caller already visits every theme during preinstall.
+        if let Some(id) = c.t["vscode"]["extension"]
+            .as_str()
+            .filter(|s| !s.is_empty())
+        {
+            if !install(c, cli, &dir, id)? {
+                eprintln!("{cli}: unavailable extension {id}");
+            }
+        }
+        return Ok(());
+    }
+    let path = c.roaming.join(app).join("User/settings.json");
+    if !path.is_file() {
+        return Ok(());
+    }
+    let raw = read(&path)?;
+    let name = if c.restore {
+        if let Some(v) = baseline(c)?.get(field) {
+            v.as_str().map(str::to_owned)
+        } else if let Some(old) = original(&path)? {
+            edit_theme(&old, None)?.0
+        } else {
+            return Ok(());
+        }
+    } else {
+        let vs = &c.t["vscode"];
+        let Some(label) = vs["colorTheme"].as_str().filter(|s| !s.is_empty()) else {
+            return Ok(());
+        };
+        if let Some(id) = vs["extension"]
+            .as_str()
+            .filter(|s| !s.is_empty() && !c.test)
+        {
+            ensure!(
+                install(c, cli, &dir, id)?,
+                "{cli}: install {id} to use {label}"
+            );
+        }
+        Some(label.to_owned())
+    };
+    let (_, out) = edit_theme(&raw, name.as_deref())?;
+    if !c.restore {
+        backup(&path)?;
+    }
+    if out != raw {
+        if c.restore && out.trim() == "{}" && original(&path)?.is_some_and(|s| s.trim().is_empty())
+        {
+            crate::restore(&path)?;
+        } else {
+            write(path, out)?;
+        }
+    }
+    Ok(())
+}
+
+fn cli_path(cli: &str) -> Option<PathBuf> {
+    std::env::split_paths(&std::env::var_os("PATH")?)
+        .filter(|p| p.is_absolute())
+        .flat_map(|p| ["cmd", "exe"].map(|ext| p.join(format!("{cli}.{ext}"))))
+        .find(|p| p.is_file())
+}
+
+fn installed(dir: &Path, id: &str) -> Result<Option<PathBuf>> {
+    if !dir.try_exists()? {
+        return Ok(None);
+    }
+    let prefix = format!("{}-", id.to_ascii_lowercase());
+    for entry in fs::read_dir(dir)? {
+        let entry = entry?;
+        let name = entry.file_name().to_string_lossy().to_ascii_lowercase();
+        if name
+            .strip_prefix(&prefix)
+            .is_some_and(|v| v.starts_with(|ch: char| ch.is_ascii_digit()))
+            && entry.path().join("package.json").is_file()
+        {
+            return Ok(Some(entry.path()));
+        }
+    }
+    Ok(None)
+}
+
+fn install(c: &Context, cli: &str, dir: &Path, id: &str) -> Result<bool> {
+    ensure!(
+        Regex::new(r"^[a-zA-Z0-9_][\w-]*\.[a-zA-Z0-9_][\w-]*$")?.is_match(id),
+        "Invalid extension ID"
+    );
+    if id == LOCAL {
+        let version = read(c.root.join("VERSION"))?;
+        let version = version.trim().trim_start_matches('v');
+        ensure!(
+            Regex::new(r"^\d+\.\d+\.\d+[-.\w]*$")?.is_match(version),
+            "Bad version"
+        );
+        let dest = dir.join(format!("{LOCAL}-{version}"));
+        let themes = crate::palette::themes(&c.root)?;
+        if c.preinstall
+            && themes
+                .iter()
+                .find(|t| t["vscode"]["extension"] == LOCAL)
+                .is_some_and(|first| first["name"] != c.t["name"])
+        {
+            return Ok(true);
+        }
+        generate(&dest, version, &themes)?;
+        register(dir, &dest, id, version)?;
+        return Ok(true);
+    }
+    if installed(dir, id)?.is_some() {
+        return Ok(true);
+    }
+    let cmd = cli_path(cli);
+    if let Some(path) = &cmd {
+        let command = || {
+            let mut cmd = Command::new(path);
+            #[cfg(windows)]
+            {
+                use std::os::windows::process::CommandExt;
+                cmd.creation_flags(0x08000000);
+            }
+            cmd
+        };
+        let _ = command().args(["--install-extension", id]).output()?;
+        if installed(dir, id)?.is_some()
+            || String::from_utf8_lossy(&command().arg("--list-extensions").output()?.stdout)
+                .lines()
+                .any(|s| s.eq_ignore_ascii_case(id))
+        {
+            return Ok(true);
+        }
+    }
+    if cli == "cursor" {
+        if let Some(src) = installed(&c.home.join(".vscode/extensions"), id)? {
+            let package: Value = serde_json::from_str(&read(src.join("package.json"))?)?;
+            let version = package["version"]
+                .as_str()
+                .context("Missing extension version")?;
+            let dst = dir.join(src.file_name().unwrap());
+            copy_extension(&src, &dst)?;
+            register(dir, &dst, id, version)?;
+            return Ok(true);
+        }
+    }
+    Ok(cmd.is_none() && !c.preinstall)
+}
+
+fn copy_extension(src: &Path, dst: &Path) -> Result<()> {
+    fs::create_dir_all(dst)?;
+    for entry in fs::read_dir(src)? {
+        let entry = entry?;
+        let target = dst.join(entry.file_name());
+        let kind = entry.file_type()?;
+        if kind.is_dir() {
+            copy_extension(&entry.path(), &target)?;
+        } else if kind.is_file() {
+            write(target, fs::read(entry.path())?)?;
+        }
+    }
+    Ok(())
+}
+
+fn register(dir: &Path, dest: &Path, id: &str, version: &str) -> Result<()> {
+    let file = dir.join("extensions.json");
+    let mut list: Vec<Value> = if file.try_exists()? {
+        serde_json::from_str(&read(&file)?)?
+    } else {
+        vec![]
+    };
+    let name = dest.file_name().unwrap().to_string_lossy();
+    let matches = |v: &Value| {
+        v["identifier"]["id"]
+            .as_str()
+            .is_some_and(|s| s.eq_ignore_ascii_case(id))
+    };
+    if list
+        .iter()
+        .any(|v| matches(v) && v["relativeLocation"].as_str() == Some(name.as_ref()))
+    {
+        return Ok(());
+    }
+    list.retain(|v| !matches(v));
+    let path = dest.to_string_lossy().replace('\\', "/");
+    list.push(json!({
+        "identifier":{"id":id},"version":version,
+        "location":{"$mid":1,"scheme":"file","path":format!("/{}",path.trim_start_matches('/'))},
+        "relativeLocation":name,
+        "metadata":{"installedTimestamp":chrono::Utc::now().timestamp_millis(),"pinned":true,"source":"vsix"}
+    }));
+    write(file, serde_json::to_vec(&list)?)
+}
+
+fn generate(dest: &Path, version: &str, themes: &[Value]) -> Result<()> {
+    let mut entries = vec![];
+    for t in themes.iter().filter(|t| t["vscode"]["extension"] == LOCAL) {
+        let name = t["name"].as_str().context("Missing theme name")?;
+        let file = format!("themes/{name}.json");
+        let muted = &t["muted"];
+        let colors = json!({
+            "editor.background":t["background"],"editor.foreground":t["foreground"],
+            "editorCursor.foreground":t["cursor"],"editor.selectionBackground":t["selectionBackground"],
+            "editorLineNumber.foreground":muted,"sideBar.background":t["backgroundDark"],
+            "activityBar.background":t["backgroundDark"],"focusBorder":t["accent"],
+            "tab.activeBorderTop":t["accent"],"statusBar.background":t["background"],
+            "statusBar.foreground":t["foreground"],"terminal.background":t["background"],"terminal.foreground":t["foreground"]
+        });
+        let tokens = [
+            ("comment", muted),
+            ("keyword", &t["magenta"]),
+            ("string", &t["green"]),
+            ("constant.numeric", &t["yellow"]),
+            ("entity.name.function", &t["blue"]),
+            ("entity.name.type", &t["cyan"]),
+        ]
+        .map(|(scope, color)| json!({"scope":scope,"settings":{"foreground":color}}));
+        write(
+            dest.join(&file),
+            serde_json::to_vec(&json!({"colors":colors,"tokenColors":tokens}))?,
+        )?;
+        let mode = if t["windows"]["personalizeAppsLight"] == 1 {
+            "vs"
+        } else {
+            "vs-dark"
+        };
+        entries.push(
+            json!({"label":t["vscode"]["colorTheme"],"uiTheme":mode,"path":format!("./{file}")}),
+        );
+    }
+    ensure!(!entries.is_empty(), "No local editor palettes");
+    let package = json!({"name":"palette-themes","publisher":"omarchy-local","version":version,
+        "displayName":"Omarchy Palettes","engines":{"vscode":"^1.70.0"},"categories":["Themes"],"contributes":{"themes":entries}});
+    write(dest.join("package.json"), serde_json::to_vec(&package)?)
+}
+
+fn jetbrains(c: &Context) -> Result<()> {
+    let root = c.roaming.join("JetBrains");
+    if !root.is_dir() {
+        return Ok(());
+    }
+    let rx = Regex::new(r#"<global_color_scheme\s+name\s*=\s*"([^"]+)""#)?;
+    let base = if c.restore { baseline(c)? } else { Value::Null };
+    let mut scheme = None;
+    for ide in fs::read_dir(root)? {
+        let ide = ide?;
+        let path = ide.path().join("options/colors.scheme.xml");
+        if !path.is_file() {
+            continue;
+        }
+        let raw = read(&path)?;
+        let Some(caps) = rx.captures(&raw) else {
+            continue;
+        };
+        let current = caps.get(1).unwrap();
+        let file = ide.path().join("colors/Omarchy.icls");
+        let old = file.try_exists()?.then(|| read(&file)).transpose()?;
+        if old
+            .as_ref()
+            .is_some_and(|s| !s.starts_with("<!-- created by Omarchy for Windows -->"))
+        {
+            continue;
+        }
+        let want = if c.restore {
+            let key = ide.file_name().to_string_lossy().into_owned();
+            if let Some(s) = base["jetbrainsSchemes"][&key]
+                .as_str()
+                .filter(|s| !s.is_empty())
+            {
+                ensure!(!s.contains(['"', '<']), "Invalid scheme name");
+                s.to_owned()
+            } else {
+                let Some(saved) = original(&path)? else {
+                    continue;
+                };
+                let Some(m) = rx.captures(&saved) else {
+                    continue;
+                };
+                m[1].to_owned()
+            }
+        } else {
+            let parent = if c.t["windows"]["personalizeAppsLight"] == 1 {
+                "Default"
+            } else {
+                "Darcula"
+            };
+            if scheme.is_none() {
+                scheme = Some(
+                    render(c, "jetbrains.icls")?
+                        .replace("PARENT", parent)
+                        .replace('#', ""),
+                );
+            }
+            backup(&path)?;
+            if old != scheme {
+                write(&file, scheme.as_ref().unwrap())?;
+            }
+            "Omarchy".to_string()
+        };
+        if want != current.as_str() {
+            let mut next = raw.clone();
+            next.replace_range(current.range(), &want);
+            write(path, next)?;
+        }
+        if c.restore && old.is_some() && want != "Omarchy" {
+            fs::remove_file(file)?;
+        }
+    }
+    Ok(())
+}
+
+fn nvim(c: &Context) -> Result<()> {
+    let home = c.local.join("nvim");
+    if !home.is_dir() {
+        return Ok(());
+    }
+    let plugins = home.join("lua/plugins");
+    let lua = plugins.join("omarchy-theme.lua");
+    let vim = home.join("colors/omarchy.vim");
+    let header = "-- created by Omarchy for Windows\n";
+    let themes = c.root.join("themes");
+    let owned = |text: &str| -> Result<bool> {
+        if text.starts_with(header) {
+            return Ok(true);
+        }
+        // Older releases copied the upstream Lua spec verbatim.
+        if themes.is_dir() {
+            for entry in fs::read_dir(&themes)? {
+                let file = entry?.path().join("neovim.lua");
+                if file.is_file() && read(file)? == text {
+                    return Ok(true);
+                }
+            }
+        }
+        Ok(false)
+    };
+    if c.restore || plugins.is_dir() {
+        if !lua.is_file() || owned(&read(&lua)?)? {
+            if c.restore {
+                if lua.is_file() {
+                    fs::remove_file(&lua)?;
+                }
+            } else {
+                let name = c.t["name"].as_str().context("Missing theme name")?;
+                ensure!(
+                    Path::new(name).file_name() == Some(std::ffi::OsStr::new(name)),
+                    "Invalid theme name"
+                );
+                let spec = themes.join(name).join("neovim.lua");
+                if spec.is_file() {
+                    write(&lua, format!("{header}{}", read(spec)?))?;
+                } else if lua.is_file() {
+                    fs::remove_file(&lua)?;
+                }
+            }
+        }
+        if !c.restore {
+            return Ok(());
+        }
+    }
+    if vim.is_file() && !read(&vim)?.starts_with("\" created by Omarchy for Windows") {
+        return Ok(());
+    }
+    if c.restore {
+        if vim.is_file() {
+            fs::remove_file(vim)?;
+        }
+    } else {
+        write(vim, render(c, "nvim.colorscheme.vim")?)?;
+    }
+    Ok(())
+}
+
+fn scheme(t: &Value) -> Value {
+    let mut s = json!({"name":t["windowsTerminal"]["schemeName"],"foreground":t["foregroundBright"],
+        "cursorColor":t["cursor"],"purple":t["magenta"],"brightPurple":t["brightMagenta"]});
+    for key in [
+        "background",
+        "selectionBackground",
+        "black",
+        "red",
+        "green",
+        "yellow",
+        "blue",
+        "cyan",
+        "white",
+        "brightBlack",
+        "brightRed",
+        "brightGreen",
+        "brightYellow",
+        "brightBlue",
+        "brightCyan",
+        "brightWhite",
+    ] {
+        s[key] = t[key].clone();
+    }
+    s
+}
+
+fn terminal(c: &Context) -> Result<()> {
+    let Some(path) = [
+        "Packages/Microsoft.WindowsTerminal_8wekyb3d8bbwe/LocalState",
+        "Packages/Microsoft.WindowsTerminalPreview_8wekyb3d8bbwe/LocalState",
+        "Microsoft/Windows Terminal",
+        "Microsoft/Windows Terminal Preview",
+    ]
+    .iter()
+    .map(|d| c.local.join(d).join("settings.json"))
+    .find(|p| p.is_file()) else {
+        return Ok(());
+    };
+    let raw = read(&path)?;
+    let mut wt: Value = serde_json::from_str(&raw)?;
+    ensure!(wt.is_object(), "Invalid Terminal settings");
+    if c.preinstall && !c.restore {
+        let current = scheme(&c.t);
+        if wt["schemes"]
+            .as_array()
+            .is_some_and(|list| list.contains(&current))
+        {
+            return Ok(());
+        }
+    }
+    let before = wt.clone();
+    let saved = original(&path)?;
+    let orig: Value = serde_json::from_str(saved.as_deref().unwrap_or(&raw))?;
+    let mut schemes = match &wt["schemes"] {
+        Value::Null => vec![],
+        Value::Array(a) => a.clone(),
+        _ => anyhow::bail!("Expected Terminal schemes array"),
+    };
+    let ours = |v: &Value| v.as_str().is_some_and(|s| s.starts_with("Omarchy "));
+    if c.restore && saved.is_none() {
+        return Ok(());
+    }
+    schemes.retain(|s| !ours(&s["name"]));
+    if c.restore {
+        for (i, s) in orig["schemes"].as_array().into_iter().flatten().enumerate() {
+            if ours(&s["name"]) {
+                schemes.insert(i.min(schemes.len()), s.clone());
+            }
+        }
+        if let Some(defaults) = wt
+            .pointer_mut("/profiles/defaults")
+            .and_then(Value::as_object_mut)
+        {
+            if defaults.get("colorScheme").is_some_and(ours) {
+                if let Some(v) = orig.pointer("/profiles/defaults/colorScheme") {
+                    defaults.insert("colorScheme".into(), v.clone());
+                } else {
+                    defaults.remove("colorScheme");
+                }
+            }
+        }
+        for (parent, key) in [("/profiles", "defaults"), ("", "profiles")] {
+            if let Some(map) = wt.pointer_mut(parent).and_then(Value::as_object_mut) {
+                if map.get(key) == Some(&json!({})) {
+                    match orig.pointer(parent).and_then(|v| v.get(key)) {
+                        None => {
+                            map.remove(key);
+                        }
+                        Some(v) if !v.is_object() => {
+                            map.insert(key.into(), v.clone());
+                        }
+                        _ => (),
+                    }
+                }
+            }
+        }
+    } else {
+        for theme in crate::palette::themes(&c.root)? {
+            let item = scheme(&theme);
+            schemes.retain(|s| s["name"] != item["name"]);
+            schemes.push(item);
+        }
+        if !c.preinstall {
+            let name = &c.t["windowsTerminal"]["schemeName"];
+            ensure!(name.is_string(), "Missing Terminal scheme name");
+            if !schemes.iter().any(|s| &s["name"] == name) {
+                schemes.push(scheme(&c.t));
+            }
+            ensure!(
+                wt["profiles"].is_null() || wt["profiles"].is_object(),
+                "Invalid Terminal profiles"
+            );
+            let defaults = &mut wt["profiles"]["defaults"];
+            if defaults.is_string() || defaults.is_null() {
+                *defaults = json!({});
+            }
+            ensure!(defaults.is_object(), "Invalid Terminal defaults");
+            defaults["colorScheme"] = name.clone();
+        }
+    }
+    if schemes.is_empty() && orig.get("schemes").is_none() {
+        wt.as_object_mut().unwrap().remove("schemes");
+    } else {
+        wt["schemes"] = Value::Array(schemes);
+    }
+    if wt != before {
+        if c.restore && wt == orig {
+            crate::restore(&path)?;
+        } else {
+            if !c.restore {
+                backup(&path)?;
+            }
+            write(path, serde_json::to_vec_pretty(&wt)?)?;
+        }
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn sandbox(home: &Path) -> Result<Context> {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .parent()
+            .unwrap()
+            .to_owned();
+        Ok(Context {
+            t: crate::palette::load(&root.join("themes/nord"))?,
+            root,
+            home: home.into(),
+            roaming: home.join("roaming"),
+            local: home.join("local"),
+            test: true,
+            restore: false,
+            preinstall: false,
+            wallpaper: String::new(),
+        })
+    }
+
+    #[test]
+    fn jsonc_only_changes_top_level_theme() -> Result<()> {
+        let raw = r#"// { "workbench.colorTheme":"ignored"
+{ "nested":{"workbench.colorTheme":"other"}, /* "workbench.colorTheme":"ignored" */
+  "workbench.colorTheme": "A\"B", "url":"https://example.org", }"#;
+        let (old, out) = edit_theme(raw, Some("C\"D"))?;
+        assert_eq!(old.as_deref(), Some("A\"B"));
+        assert_eq!(out, raw.replace(r#"A\"B"#, r#"C\"D"#));
+        for original in ["{}", "{\r\n // keep\r\n \"test\":1,\r\n}"] {
+            let (_, applied) = edit_theme(original, Some("new"))?;
+            assert_eq!(edit_theme(&applied, None)?.1, original);
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn restore_preserves_editor_changes() -> Result<()> {
+        let tmp = tempfile::tempdir()?;
+        let mut c = sandbox(tmp.path())?;
+        for (key, app) in [("cursor", "Cursor"), ("vscode", "Code")] {
+            let path = c.roaming.join(app).join("User/settings.json");
+            let raw = "{\n // mine\n \"size\":12\n}";
+            write(&path, raw)?;
+            c.restore = false;
+            run(&c, key)?;
+            let first = read(&path)?;
+            assert!(first.contains(THEME));
+            run(&c, key)?;
+            assert_eq!(read(&path)?, first);
+            write(&path, first.replace("12", "14"))?;
+            c.restore = true;
+            run(&c, key)?;
+            assert_eq!(read(&path)?, raw.replace("12", "14"));
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn terminal_preinstall_apply_and_restore() -> Result<()> {
+        let tmp = tempfile::tempdir()?;
+        let mut c = sandbox(tmp.path())?;
+        let path = c
+            .local
+            .join("Microsoft/Windows Terminal Preview/settings.json");
+        let raw = json!({"profiles":{"defaults":{"colorScheme":{"light":"A","dark":"B"}}},"schemes":[{"name":"mine"}]});
+        write(&path, raw.to_string())?;
+        c.preinstall = true;
+        run(&c, "terminal")?;
+        let pre: Value = serde_json::from_str(&read(&path)?)?;
+        assert_eq!(pre["profiles"], raw["profiles"]);
+        assert!(pre["schemes"].as_array().unwrap().len() > 1);
+        c.preinstall = false;
+        run(&c, "terminal")?;
+        let mut applied: Value = serde_json::from_str(&read(&path)?)?;
+        assert_eq!(
+            applied["profiles"]["defaults"]["colorScheme"],
+            c.t["windowsTerminal"]["schemeName"]
+        );
+        assert_eq!(pre["schemes"], applied["schemes"]);
+        applied["fontSize"] = json!(15);
+        write(&path, applied.to_string())?;
+        c.restore = true;
+        run(&c, "terminal")?;
+        let restored: Value = serde_json::from_str(&read(path)?)?;
+        assert_eq!(restored["profiles"], raw["profiles"]);
+        assert_eq!(restored["schemes"], raw["schemes"]);
+        assert_eq!(restored["fontSize"], 15);
+        Ok(())
+    }
+
+    #[test]
+    fn generated_package_and_registration() -> Result<()> {
+        let tmp = tempfile::tempdir()?;
+        let c = sandbox(tmp.path())?;
+        let dir = tmp.path();
+        let dest = dir.join("omarchy-local.palette-themes-1.0.0");
+        let themes = crate::palette::themes(&c.root)?;
+        generate(&dest, "1.0.0", &themes)?;
+        let pkg: Value = serde_json::from_str(&read(dest.join("package.json"))?)?;
+        for item in pkg["contributes"]["themes"].as_array().unwrap() {
+            let file = dest.join(item["path"].as_str().unwrap());
+            let palette: Value = serde_json::from_str(&read(file)?)?;
+            assert_eq!(palette["tokenColors"].as_array().unwrap().len(), 6);
+        }
+        for _ in 0..2 {
+            register(dir, &dest, LOCAL, "1.0.0")?;
+        }
+        let registry: Vec<Value> = serde_json::from_str(&read(dir.join("extensions.json"))?)?;
+        assert_eq!(registry.len(), 1);
+        assert_eq!(registry[0]["identifier"]["id"], LOCAL);
+        Ok(())
+    }
+
+    #[test]
+    fn generated_files_respect_ownership() -> Result<()> {
+        let tmp = tempfile::tempdir()?;
+        let mut c = sandbox(tmp.path())?;
+        let ide = c.roaming.join("JetBrains/IDE");
+        let xml = ide.join("options/colors.scheme.xml");
+        let scheme = ide.join("colors/Omarchy.icls");
+        let vim = c.local.join("nvim/colors/omarchy.vim");
+        let raw = r#"<application><global_color_scheme name="Mine" /></application>"#;
+        write(&xml, raw)?;
+        fs::create_dir_all(c.local.join("nvim"))?;
+        for user_owned in [false, true] {
+            if user_owned {
+                write(&scheme, "mine")?;
+                write(&vim, "mine")?;
+            }
+            c.restore = false;
+            run(&c, "jetbrains")?;
+            run(&c, "nvim")?;
+            assert_eq!(read(&xml)?.contains("Omarchy"), !user_owned);
+            assert!(vim.is_file() && scheme.is_file());
+            c.restore = true;
+            run(&c, "jetbrains")?;
+            run(&c, "nvim")?;
+            assert_eq!(read(&xml)?, raw);
+            for path in [&scheme, &vim] {
+                if user_owned {
+                    assert_eq!(read(path)?, "mine");
+                } else {
+                    assert!(!path.exists());
+                }
+            }
+        }
+        Ok(())
+    }
+}

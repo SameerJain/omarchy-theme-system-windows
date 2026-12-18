@@ -3,7 +3,7 @@ param([string]$CertificatePath = '', [string]$CertificatePassword = '')
 $ErrorActionPreference = 'Stop'
 $Root = Split-Path -Parent $PSScriptRoot
 $dist = Join-Path $Root 'dist\OmarchyThemeSystem.exe'
-if (-not (Test-Path $dist)) { throw "Run 'dotnet publish' first; $dist is missing." }
+if (-not (Test-Path $dist)) { throw "Build the Rust app first. $dist is missing." }
 $version = (Get-Content (Join-Path $Root 'VERSION') -Raw).Trim().TrimStart('v')
 $publisher = 'CN=Omarchy Theme System for Windows'
 if ($CertificatePath) {
@@ -16,7 +16,7 @@ $msix = Join-Path $Root "dist\OmarchyThemeSystem-win-x64.msix"
 try {
   New-Item "$stage\Assets" -ItemType Directory | Out-Null
   Copy-Item $dist "$stage\OmarchyThemeSystem.exe"
-  foreach ($item in 'VERSION','LICENSE','scripts','picker','integrations','themes','templates','icons') {
+  foreach ($item in 'VERSION','LICENSE','themes','templates','icons') {
     Copy-Item "$Root\$item" $stage -Recurse -Exclude '*.bak-omarchy','generated'
   }
   Add-Type -AssemblyName System.Drawing

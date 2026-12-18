@@ -1,0 +1,948 @@
+use crate::{Context, backup, bak, prefs, read, render, restore, write};
+use anyhow::{Context as _, Result, ensure};
+use regex::{NoExpand, Regex};
+use serde_json::{Value, json};
+use std::{
+    env, fs,
+    os::windows::process::CommandExt,
+    path::{Path, PathBuf},
+    process::Command,
+};
+use windows_sys::Win32::UI::{
+    Shell::{CSIDL_PERSONAL, SHGetFolderPathW},
+    WindowsAndMessaging::{
+        HWND_BROADCAST, SMTO_ABORTIFHUNG, SendMessageTimeoutW, WM_SETTINGCHANGE,
+    },
+};
+use winreg::{RegKey, enums::HKEY_CURRENT_USER};
+
+const MARK: &str = "# created by Omarchy for Windows";
+const ANSI: [&str; 8] = [
+    "black", "red", "green", "yellow", "blue", "magenta", "cyan", "white",
+];
+const BRIGHT: [&str; 8] = [
+    "brightBlack",
+    "brightRed",
+    "brightGreen",
+    "brightYellow",
+    "brightBlue",
+    "brightMagenta",
+    "brightCyan",
+    "brightWhite",
+];
+
+fn executable(name: &str) -> Option<PathBuf> {
+    env::split_paths(&env::var_os("PATH")?)
+        .filter(|p| p.is_absolute())
+        .map(|p| p.join(name))
+        .find(|p| p.is_file())
+}
+
+fn optional(path: &Path) -> Result<String> {
+    if path.try_exists()? {
+        read(path)
+    } else {
+        Ok(String::new())
+    }
+}
+
+fn generated(path: &Path, text: &str) -> Result<()> {
+    if optional(path)? != text {
+        write(path, text)?;
+    }
+    Ok(())
+}
+
+fn rgb(hex: &str) -> Result<[u8; 3]> {
+    ensure!(
+        hex.len() == 7 && hex.starts_with('#') && hex[1..].bytes().all(|b| b.is_ascii_hexdigit()),
+        "Invalid color {hex:?}"
+    );
+    let [_, r, g, b] = u32::from_str_radix(&hex[1..], 16)?.to_be_bytes();
+    Ok([r, g, b])
+}
+
+fn channels(hex: &str) -> Result<String> {
+    let [r, g, b] = rgb(hex)?;
+    Ok(format!("{r};{g};{b}"))
+}
+
+pub fn run(c: &Context, key: &str) -> Result<()> {
+    if c.preinstall && !matches!(key, "opencode" | "btop") {
+        return Ok(());
+    }
+    if !c.restore {
+        let name = c.t["name"].as_str().context("Missing theme name")?;
+        ensure!(
+            !name.is_empty()
+                && !name.starts_with('.')
+                && !name.contains(['/', '\\', ':', '\r', '\n', '"']),
+            "Invalid theme name"
+        );
+        ensure!(
+            !c.t["displayName"]
+                .as_str()
+                .unwrap_or_default()
+                .contains(['\r', '\n']),
+            "Invalid display name"
+        );
+    }
+    match key {
+        "shell" => shell(c),
+        "cli" => cli(c),
+        "extras" => extras(c),
+        "starship" => starship(c),
+        "alacritty" | "wezterm" => terminal(c, key),
+        "btop" => {
+            if c.test {
+                return Ok(());
+            }
+            if let Some(exe) = executable("btop.exe") {
+                btop(
+                    c,
+                    exe.canonicalize()?
+                        .parent()
+                        .context("Missing btop directory")?,
+                )?;
+            }
+            Ok(())
+        }
+        "opencode" | "claude" => assistant(c, key),
+        _ => anyhow::bail!("Unknown shell integration {key}"),
+    }
+}
+
+fn shell(c: &Context) -> Result<()> {
+    let docs = if c.test {
+        c.home.join("Documents")
+    } else {
+        let mut buf = [0u16; 260];
+        let hr = unsafe {
+            SHGetFolderPathW(
+                std::ptr::null_mut(),
+                CSIDL_PERSONAL as i32,
+                std::ptr::null_mut(),
+                0,
+                buf.as_mut_ptr(),
+            )
+        };
+        ensure!(hr == 0 && buf[0] != 0, "Cannot locate Documents ({hr:x})");
+        PathBuf::from(String::from_utf16(
+            &buf[..buf
+                .iter()
+                .position(|v| *v == 0)
+                .context("Invalid Documents path")?],
+        )?)
+    };
+    let mut block = String::new();
+    if !c.restore {
+        let t = &c.t;
+        let title = t["displayName"].as_str().context("Missing display name")?;
+        let mut options = Vec::new();
+        for (option, key) in [
+            ("Command", "blue"),
+            ("Parameter", "cyan"),
+            ("String", "green"),
+            ("Operator", "magenta"),
+            ("Variable", "brightCyan"),
+            ("Member", "foregroundBright"),
+            ("Type", "yellow"),
+            ("Number", "brightYellow"),
+            ("Comment", "muted"),
+            ("ContinuationPrompt", "muted"),
+            ("Emphasis", "accent"),
+            ("Error", "red"),
+            ("Selection", "selectionBackground"),
+        ] {
+            let color = t[key].as_str().context("Missing profile color")?;
+            rgb(color)?;
+            options.push(format!("{option} = '{color}'"));
+        }
+        block = format!(
+            r#"# >>> Omarchy {title} >>>
+try {{
+  Set-PSReadLineOption -Colors @{{ {} }} -ErrorAction SilentlyContinue
+  if (-not $env:STARSHIP_SHELL) {{
+    function global:prompt {{
+      $e = [char]27
+      "$e[38;2;{}m$([char]0x276F)$e[38;2;{}m$(Split-Path -Leaf (Get-Location))$e[0m "
+    }}
+  }}
+}} catch {{}}
+# <<< Omarchy {title} <<<
+"#,
+            options.join("; "),
+            channels(t["green"].as_str().unwrap())?,
+            channels(t["accent"].as_str().unwrap())?
+        )
+        .replace('\n', "\r\n");
+    }
+    let managed =
+        Regex::new(r"(?ms)^# >>> Omarchy [^\r\n]* >>>\r?\n.*?^# <<< Omarchy [^\r\n]* <<<\r?\n?")?;
+    for name in [
+        "PowerShell/Microsoft.PowerShell_profile.ps1",
+        "PowerShell/Microsoft.VSCode_profile.ps1",
+        "WindowsPowerShell/Microsoft.PowerShell_profile.ps1",
+    ] {
+        let path = docs.join(name);
+        let old = optional(&path)?;
+        let mut next = managed.replace_all(&old, "").into_owned();
+        if !block.is_empty() {
+            if !next.is_empty() && !next.ends_with('\n') {
+                next.push_str("\r\n")
+            }
+            next.push_str(&block);
+        }
+        if old != next {
+            if !c.restore {
+                backup(&path)?;
+            }
+            // Windows PowerShell 5.1 needs the BOM for UTF-8 profile content.
+            let bom = path.is_file() && fs::read(&path)?.starts_with(&[0xef, 0xbb, 0xbf]);
+            if bom || (name.starts_with("Windows") && !next.is_ascii()) {
+                next.insert(0, '\u{feff}');
+            }
+            write(path, next)?;
+        }
+    }
+    Ok(())
+}
+
+fn syntax(name: &str) -> &'static str {
+    match name {
+        "catppuccin" => "Catppuccin Mocha",
+        "catppuccin-latte" => "Catppuccin Latte",
+        "everforest" => "Solarized (dark)",
+        "flexoki-light" | "lupine" => "OneHalfLight",
+        "gruvbox" | "ristretto" => "gruvbox-dark",
+        "hackerman" => "DarkNeon",
+        "jade-horse" => "OneHalfDark",
+        "kanagawa" => "Monokai Extended",
+        "last-horizon" | "starship" => "1337",
+        "lumon" => "Coldark-Dark",
+        "matte-black" => "Monokai Extended Bright",
+        "miasma" => "zenburn",
+        "nord" => "Nord",
+        "retro-82" => "Sublime Snazzy",
+        "rose-pine" | "white" => "GitHub",
+        "anduril-bluechip" => "Visual Studio Dark+",
+        "ethereal" => "Dracula",
+        "solitude" => "ansi",
+        "vantablack" => "base16",
+        _ => "TwoDark",
+    }
+}
+
+fn owned(path: &Path, restore: bool) -> Result<bool> {
+    if path.try_exists()? {
+        if read(path)?.lines().next() != Some(MARK) {
+            return Ok(false);
+        }
+        if restore {
+            fs::remove_file(path)?;
+        }
+    }
+    Ok(!restore)
+}
+
+fn extras(c: &Context) -> Result<()> {
+    let path = c.roaming.join("lazygit/config.yml");
+    if !c.restore && !c.test && executable("lazygit.exe").is_none() {
+        return Ok(());
+    }
+    if owned(&path, c.restore)? {
+        let t = &c.t;
+        generated(
+            &path,
+            &format!(
+                "{MARK}\ngui:\n  theme:\n    activeBorderColor: [{0}, bold]\n    inactiveBorderColor: [{1}]\n    searchingActiveBorderColor: [{0}, bold]\n    optionsTextColor: [{0}]\n    selectedLineBgColor: [{2}]\n    defaultFgColor: [{3}]\n    unstagedChangesColor: [{4}]\n",
+                t["accent"],
+                t["brightBlack"],
+                t["selectionBackground"],
+                t["foregroundBright"],
+                t["red"]
+            ),
+        )?;
+    }
+    Ok(())
+}
+
+fn cli(c: &Context) -> Result<()> {
+    let t = &c.t;
+    let syn = syntax(t["name"].as_str().unwrap_or_default());
+    let bat = c.roaming.join("bat/config");
+    let old = optional(&bat)?;
+    let ours = old.lines().next() == Some(MARK);
+    let mut lines: Vec<_> = old.lines().filter(|s| !s.starts_with("--theme=")).collect();
+    if c.restore {
+        if ours {
+            lines.remove(0);
+        }
+        let saved = bak(&bat);
+        if ours && lines.is_empty() {
+            fs::remove_file(&bat)?;
+        } else if bat.is_file() && (ours || saved.is_file()) {
+            let prev = if ours { String::new() } else { read(saved)? };
+            lines.extend(prev.lines().filter(|s| s.starts_with("--theme=")));
+            write(&bat, lines.join("\r\n") + "\r\n")?;
+        }
+    } else {
+        if !bat.try_exists()? {
+            lines.push(MARK)
+        } else if !ours {
+            backup(&bat)?;
+        }
+        let setting = format!("--theme=\"{syn}\"");
+        lines.push(&setting);
+        generated(&bat, &(lines.join("\r\n") + "\r\n"))?;
+    }
+    let mintty = c.home.join(".minttyrc");
+    if owned(&mintty, c.restore)? {
+        let mut text = format!("{MARK}\r\n");
+        for (label, k) in [
+            ("ForegroundColour", "foreground"),
+            ("BackgroundColour", "background"),
+            ("CursorColour", "cursor"),
+        ] {
+            text += &format!(
+                "{label}={}\r\n",
+                channels(t[k].as_str().unwrap_or_default())?.replace(';', ",")
+            );
+        }
+        for (normal, bright) in ANSI.into_iter().zip(BRIGHT) {
+            let label = &bright["bright".len()..];
+            for (prefix, k) in [("", normal), ("Bold", bright)] {
+                text += &format!(
+                    "{prefix}{label}={}\r\n",
+                    channels(t[k].as_str().unwrap_or_default())?.replace(';', ",")
+                );
+            }
+        }
+        generated(&mintty, &text)?;
+    }
+    if !c.test {
+        environment(c)?;
+        delta(c, syn)?;
+    }
+    Ok(())
+}
+
+fn delta(c: &Context, syn: &str) -> Result<()> {
+    let path = c.home.join(".gitconfig");
+    let saved = bak(&path);
+    if !path.is_file() || (c.restore && !saved.is_file()) {
+        return Ok(());
+    }
+    let Some(exe) = executable("git.exe") else {
+        return Ok(());
+    };
+    let git = |file: &Path| {
+        let mut cmd = Command::new(&exe);
+        cmd.creation_flags(0x08000000)
+            .args(["config", "--file"])
+            .arg(file);
+        cmd
+    };
+    let key = "delta.syntax-theme";
+    let get = |file: &Path| -> Result<Option<String>> {
+        let out = git(file).args(["--get", key]).output()?;
+        if out.status.code() == Some(1) {
+            return Ok(None);
+        }
+        ensure!(
+            out.status.success(),
+            "git config read failed: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        Ok(Some(
+            String::from_utf8(out.stdout)?
+                .trim_end_matches(['\r', '\n'])
+                .to_owned(),
+        ))
+    };
+    let next = if c.restore {
+        get(&saved)?
+    } else {
+        backup(&path)?;
+        Some(syn.into())
+    };
+    if get(&path)? != next {
+        let mut cmd = git(&path);
+        if let Some(value) = next {
+            cmd.arg(key).arg(value);
+        } else {
+            cmd.args(["--unset", key]);
+        }
+        let out = cmd.output()?;
+        ensure!(
+            out.status.success(),
+            "git config failed: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+    }
+    Ok(())
+}
+
+fn legacy(value: &str) -> bool {
+    Regex::new(r"^(--color=fg:#\w{6},bg:#\w{6},hl:#\w{6},.*,header:#\w{6}|di=1;38;2;[\d;]+:fi=38;2;.*:\*\.jpg=38;2;[\d;]+)$")
+        .unwrap()
+        .is_match(value)
+}
+
+fn environment(c: &Context) -> Result<()> {
+    let user = RegKey::predef(HKEY_CURRENT_USER);
+    let (vars, _) = user.create_subkey("Environment")?;
+    let (saved, _) = user.create_subkey(r"Software\Omarchy\ShellEnvironment")?;
+    let mut fzf = String::new();
+    let mut eza = Vec::new();
+    if !c.restore {
+        let t = &c.t;
+        fzf = format!(
+            "--color=fg:{0},bg:{1},hl:{2},fg+:{3},bg+:{4},hl+:{2},info:{5},prompt:{6},pointer:{7},marker:{8},spinner:{7},header:{9}",
+            t["foreground"].as_str().unwrap(),
+            t["background"].as_str().unwrap(),
+            t["accent"].as_str().unwrap(),
+            t["foregroundBright"].as_str().unwrap(),
+            t["selectionBackground"].as_str().unwrap(),
+            t["yellow"].as_str().unwrap(),
+            t["green"].as_str().unwrap(),
+            t["cyan"].as_str().unwrap(),
+            t["magenta"].as_str().unwrap(),
+            t["muted"].as_str().unwrap()
+        );
+        for (label, k) in [
+            ("di", "accent"),
+            ("fi", "foreground"),
+            ("ex", "green"),
+            ("ln", "cyan"),
+            ("or", "red"),
+            ("pi", "yellow"),
+            ("so", "magenta"),
+            ("*.zip", "yellow"),
+            ("*.7z", "yellow"),
+            ("*.png", "magenta"),
+            ("*.jpg", "magenta"),
+        ] {
+            let bold = if label == "di" { "1;" } else { "" };
+            eza.push(format!(
+                "{label}={bold}38;2;{}",
+                channels(t[k].as_str().unwrap())?
+            ));
+        }
+    }
+    for (name, value) in [("FZF_DEFAULT_OPTS", fzf), ("EZA_COLORS", eza.join(":"))] {
+        let flag = format!("{name}.absent");
+        let get = |key: &RegKey, name: &str| match key.get_raw_value(name) {
+            Ok(v) => Ok(Some(v)),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+            Err(e) => Err(e),
+        };
+        let prev = get(&saved, name)?;
+        let absent = get(&saved, &flag)?.is_some();
+        let current = get(&vars, name)?;
+        if c.restore {
+            if let Some(v) = prev {
+                vars.set_raw_value(name, &v)?;
+                saved.delete_value(name)?;
+            } else if absent {
+                if current.is_some() {
+                    vars.delete_value(name)?;
+                }
+                saved.delete_value(&flag)?;
+            }
+        } else {
+            if prev.is_none() && !absent {
+                // Versions before 2.0 set these without saving an original, so our own value isn't one.
+                if let Some(v) = current.filter(|v| !legacy(&v.to_string())) {
+                    saved.set_raw_value(name, &v)?;
+                } else {
+                    saved.set_value(&flag, &1u32)?;
+                }
+            }
+            vars.set_value(name, &value)?;
+        }
+    }
+    unsafe {
+        SendMessageTimeoutW(
+            HWND_BROADCAST,
+            WM_SETTINGCHANGE,
+            0,
+            windows_sys::core::w!("Environment") as isize,
+            SMTO_ABORTIFHUNG,
+            2000,
+            std::ptr::null_mut(),
+        );
+    }
+    Ok(())
+}
+
+fn starship(c: &Context) -> Result<()> {
+    let path = c.home.join(".config/starship.toml");
+    if !path.is_file() {
+        return Ok(());
+    }
+    let old = read(&path)?;
+    let select = Regex::new(r#"(?m)^[ \t]*palette[ \t]*=[ \t]*["']omarchy["'][ \t]*\r?\n?"#)?;
+    let block = Regex::new(
+        r##"(?m)^# >>> Omarchy [^\r\n]*palette <<<\r?\n(?:\[palettes\.omarchy\]\r?\n|[a-zA-Z_]+ = "#[0-9a-fA-F]{6}"\r?\n?)*"##,
+    )?;
+    let clean = select.replace_all(&old, "");
+    let clean = block.replace_all(&clean, "");
+    if Regex::new(r"(?m)^[ \t]*(?:\[palettes[.\]]|palette[ \t]*=)")?.is_match(&clean) {
+        return Ok(());
+    }
+    if c.restore {
+        if clean != old {
+            let saved = bak(&path);
+            if saved.is_file() && read(saved)?.trim_end() == clean.trim_end() {
+                restore(&path)?;
+            } else {
+                write(path, clean.as_bytes())?;
+            }
+        }
+        return Ok(());
+    }
+    backup(&path)?;
+    let t = &c.t;
+    let mut next = format!(
+        "palette = \"omarchy\"\r\n{}\r\n# >>> Omarchy {} palette <<<\r\n[palettes.omarchy]\r\n",
+        clean.trim_end(),
+        t["displayName"].as_str().unwrap_or_default()
+    );
+    for (label, k) in [
+        ("cyan", "brightCyan"),
+        ("blue", "accent"),
+        ("magenta", "brightMagenta"),
+        ("green", "green"),
+        ("yellow", "yellow"),
+        ("red", "red"),
+    ] {
+        next += &format!("{label} = {}\r\n", t[k]);
+    }
+    generated(&path, &next)
+}
+
+fn terminal(c: &Context, key: &str) -> Result<()> {
+    let t = &c.t;
+    let mut scheme = format!(
+        "{MARK}: {}\n",
+        t["displayName"].as_str().unwrap_or_default()
+    );
+    if key == "wezterm" {
+        let dir = c.home.join(".config/wezterm");
+        if c.restore || !(dir.is_dir() || c.home.join(".wezterm.lua").is_file()) {
+            return Ok(());
+        }
+        scheme += &format!(
+            "[colors]\nforeground = {0}\nbackground = {1}\ncursor_bg = {2}\ncursor_border = {2}\ncursor_fg = {1}\nselection_bg = {3}\nselection_fg = {4}\nansi = {5}\nbrights = {6}\n[metadata]\nname = \"Omarchy\"\n",
+            t["foreground"],
+            t["background"],
+            t["cursor"],
+            t["selectionBackground"],
+            t["selectionForeground"],
+            json!(ANSI.map(|k| &t[k])),
+            json!(BRIGHT.map(|k| &t[k]))
+        );
+        return generated(&dir.join("colors/Omarchy.toml"), &scheme);
+    }
+    let dir = c.roaming.join("alacritty");
+    if !dir.is_dir() {
+        return Ok(());
+    }
+    let path = dir.join("alacritty.toml");
+    let theme = dir.join("omarchy.toml");
+    let old = optional(&path)?;
+    const IMPORT: &str = "import = [\"omarchy.toml\"] # Omarchy";
+    if c.restore {
+        let clean =
+            Regex::new(&format!(r"(?m)^{}\r?\n?", regex::escape(IMPORT)))?.replace_all(&old, "");
+        if clean != old {
+            write(&path, clean.as_bytes())?;
+        }
+        if theme.is_file() && read(&theme)?.starts_with(MARK) {
+            fs::remove_file(theme)?;
+        }
+        return Ok(());
+    }
+    scheme += &format!(
+        "[colors.primary]\nbackground = {0}\nforeground = {1}\n[colors.cursor]\ntext = {0}\ncursor = {2}\n[colors.selection]\ntext = {3}\nbackground = {4}\n",
+        t["background"],
+        t["foreground"],
+        t["cursor"],
+        t["selectionForeground"],
+        t["selectionBackground"]
+    );
+    for (section, keys) in [("normal", ANSI), ("bright", BRIGHT)] {
+        scheme += &format!("[colors.{section}]\n");
+        for (label, k) in ANSI.into_iter().zip(keys) {
+            scheme += &format!("{label} = {}\n", t[k]);
+        }
+    }
+    generated(&theme, &scheme)?;
+    if !old.contains("omarchy.toml") {
+        if Regex::new(r"(?m)^\s*(?:general\.)?import\s*=")?.is_match(&old) {
+            eprintln!("Alacritty: add \"omarchy.toml\" to your existing imports");
+        } else {
+            backup(&path)?;
+            write(path, format!("{IMPORT}\r\n{old}"))?;
+        }
+    }
+    Ok(())
+}
+
+fn btop(c: &Context, dir: &Path) -> Result<()> {
+    let path = dir.join("btop.conf");
+    if !path.is_file() {
+        return Ok(());
+    }
+    let themes = dir.join("themes");
+    let line = Regex::new(r"(?m)^color_theme[ \t]*=[^\r\n]*")?;
+    let old = read(&path)?;
+    let next = if c.restore {
+        let saved = optional(&bak(&path))?;
+        line.find(&saved)
+            .map_or("color_theme = \"Default\"", |m| m.as_str())
+            .to_owned()
+    } else {
+        let name = c.t["name"].as_str().context("Missing btop theme")?;
+        let staged = c.root.join("themes").join(name).join("btop.theme");
+        let text = if staged.try_exists()? {
+            read(staged)?
+        } else {
+            render(c, "btop.theme.tpl")?
+        };
+        generated(&themes.join(format!("omarchy-{name}.theme")), &text)?;
+        if c.preinstall {
+            return Ok(());
+        }
+        backup(&path)?;
+        format!("color_theme = \"omarchy-{name}\"")
+    };
+    if line.is_match(&old) {
+        let text = line.replace_all(&old, NoExpand(&next));
+        if text != old {
+            write(&path, text.as_bytes())?;
+        }
+    } else if !c.restore {
+        write(&path, format!("{next}\r\n{old}"))?;
+    }
+    if c.restore && themes.is_dir() {
+        for item in fs::read_dir(themes)? {
+            let item = item?;
+            let name = item.file_name();
+            let name = name.to_string_lossy();
+            if name.starts_with("omarchy-")
+                && name.ends_with(".theme")
+                && item.file_type()?.is_file()
+            {
+                fs::remove_file(item.path())?;
+            }
+        }
+    }
+    Ok(())
+}
+
+fn opencode(c: &Context) -> Result<String> {
+    let mut doc: Value =
+        serde_json::from_str(&read(c.root.join("templates/opencode.theme.json"))?)?;
+    let t = &c.t;
+    let fg = t["foregroundBright"]
+        .as_str()
+        .context("Missing foregroundBright")?;
+    let bg = t["background"].as_str().context("Missing background")?;
+    let mut hue = json!({});
+    for key in [
+        "neutral", "red", "orange", "yellow", "green", "cyan", "blue", "purple", "accent",
+    ] {
+        let color = match key {
+            "neutral" => fg,
+            "orange" => t["extra"]["orange"].as_str().context("Missing orange")?,
+            "purple" => t["magenta"].as_str().context("Missing magenta")?,
+            _ => t[key].as_str().with_context(|| format!("Missing {key}"))?,
+        };
+        let steps = if key == "neutral" {
+            [0, 25, 45, 58, 70, 80, 88, 94, 100]
+        } else {
+            [-55, -35, -15, 0, 35, 55, 70, 82, 90]
+        };
+        for (i, pct) in steps.into_iter().enumerate() {
+            let target = if pct < 0 { fg } else { bg };
+            let p = (pct as f64).abs() / 100.;
+            let mut mixed = String::from("#");
+            for (a, b) in rgb(color)?.into_iter().zip(rgb(target)?) {
+                let v = (a as f64 * (1. - p) + b as f64 * p).round_ties_even() as u8;
+                mixed += &format!("{v:02x}");
+            }
+            hue[key][format!("{}00", i + 1)] = json!(mixed);
+        }
+    }
+    hue["interactive"] = hue["accent"].clone();
+    hue["gray"] = hue["neutral"].clone();
+    doc["dark"]["hue"] = hue.clone();
+    doc["light"]["hue"] = hue;
+    Ok(serde_json::to_string_pretty(&doc)?)
+}
+
+fn assistant(c: &Context, key: &str) -> Result<()> {
+    let claude = key == "claude";
+    let dir = c.home.join(if claude {
+        ".claude"
+    } else {
+        ".config/opencode"
+    });
+    if claude && !dir.is_dir() {
+        return Ok(());
+    }
+    if c.preinstall
+        && !c.test
+        && executable("opencode.exe").is_none()
+        && executable("opencode.cmd").is_none()
+        && !dir.is_dir()
+    {
+        return Ok(());
+    }
+    let name = format!("omarchy-{}", c.t["name"].as_str().unwrap_or_default());
+    let file = dir.join("themes").join(if claude {
+        "omarchy.json".into()
+    } else {
+        format!("{name}.json")
+    });
+    let path = dir.join(if claude { "settings.json" } else { "cli.json" });
+    if !c.restore {
+        let data = if claude {
+            render(c, "claude.json.tpl")?
+        } else {
+            opencode(c)?
+        };
+        generated(&file, &data)?;
+        if c.preinstall {
+            return Ok(());
+        }
+    }
+    let existing = path.try_exists()?;
+    let mut doc: Value = prefs(&path)?;
+    let obj = doc
+        .as_object_mut()
+        .context("Settings must be a JSON object")?;
+    let saved = bak(&path);
+    let next = if c.restore {
+        if saved.try_exists()? {
+            prefs(saved)?.get("theme").cloned()
+        } else if obj.get("theme").is_some_and(|v| {
+            if claude {
+                v == "custom:omarchy"
+            } else {
+                v["name"]
+                    .as_str()
+                    .is_some_and(|n| n.starts_with("omarchy-"))
+            }
+        }) {
+            None
+        } else {
+            obj.get("theme").cloned()
+        }
+    } else {
+        if existing {
+            backup(&path)?;
+        } else if !saved.try_exists()? {
+            // Record an absent theme before a second apply can back up our own selection.
+            write(&saved, "{}")?;
+        }
+        let mode = if c.t["windows"]["personalizeAppsLight"] == 1 {
+            "light"
+        } else {
+            "dark"
+        };
+        Some(if claude {
+            json!("custom:omarchy")
+        } else {
+            json!({"name":name,"mode":mode})
+        })
+    };
+    if (!c.restore || existing) && obj.get("theme") != next.as_ref() {
+        if let Some(theme) = next {
+            obj.insert("theme".into(), theme);
+        } else {
+            obj.remove("theme");
+        }
+        write(&path, serde_json::to_vec_pretty(&doc)?)?;
+    }
+    if c.restore && claude && file.is_file() && prefs(&file)?["name"] == "Omarchy" {
+        fs::remove_file(file)?;
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn sandbox(home: &Path) -> Result<Context> {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
+        Ok(Context {
+            root: root.into(),
+            home: home.into(),
+            local: home.join("Local"),
+            roaming: home.join("Roaming"),
+            t: crate::palette::load(&root.join("themes/nord"))?,
+            restore: false,
+            test: true,
+            preinstall: false,
+            wallpaper: String::new(),
+        })
+    }
+
+    #[test]
+    fn json_restore_preserves_later_edits_and_absent_theme() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let mut c = sandbox(dir.path())?;
+        let oc = c.home.join(".config/opencode/cli.json");
+        let claude = c.home.join(".claude/settings.json");
+        fs::create_dir_all(claude.parent().unwrap())?;
+        write(&oc, r#"{"model":"old","theme":{"name":"personal"}}"#)?;
+        c.preinstall = true;
+        run(&c, "opencode")?;
+        assert!(!bak(&oc).exists());
+        let doc = prefs(c.home.join(".config/opencode/themes/omarchy-nord.json"))?;
+        assert_eq!(doc["light"]["hue"], doc["dark"]["hue"]);
+        assert_eq!(doc["dark"]["hue"]["interactive"]["400"], c.t["accent"]);
+        assert_eq!(doc["light"]["hue"]["neutral"]["900"], "#2e3440");
+        c.preinstall = false;
+        for key in ["claude", "opencode"] {
+            run(&c, key)?;
+            run(&c, key)?;
+        }
+        assert_eq!(prefs(&claude)?["theme"], "custom:omarchy");
+        let mut live = prefs(&oc)?;
+        assert_eq!(live["theme"], json!({"name":"omarchy-nord","mode":"dark"}));
+        live["model"] = json!("new");
+        write(&oc, live.to_string())?;
+        c.restore = true;
+        run(&c, "claude")?;
+        run(&c, "opencode")?;
+        assert_eq!(
+            prefs(&oc)?,
+            json!({"theme":{"name":"personal"},"model":"new"})
+        );
+        assert_eq!(prefs(&claude)?, json!({}));
+        assert!(!c.home.join(".claude/themes/omarchy.json").exists());
+        Ok(())
+    }
+
+    #[test]
+    fn apply_twice_and_restore_files() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let mut c = sandbox(dir.path())?;
+        let profile = c
+            .home
+            .join("Documents/PowerShell/Microsoft.PowerShell_profile.ps1");
+        let sp = c.home.join(".config/starship.toml");
+        let al = c.roaming.join("alacritty/alacritty.toml");
+        let wez = c.home.join(".config/wezterm/colors/Omarchy.toml");
+        let bat = c.roaming.join("bat/config");
+        let mintty = c.home.join(".minttyrc");
+        let lazy = c.roaming.join("lazygit/config.yml");
+        let star = "\u{feff}format = '$directory'\n[directory]\nstyle = 'blue'\n";
+        write(&sp, star)?;
+        write(&profile, "# mine\n")?;
+        write(&al, "[window]\nopacity = 0.9\n")?;
+        write(c.home.join(".wezterm.lua"), "return {}")?;
+        write(&bat, "--paging=never\n--theme=old\n")?;
+        write(&mintty, "Font=Mine")?;
+        let keys = ["shell", "starship", "alacritty", "wezterm", "cli", "extras"];
+        for key in keys {
+            run(&c, key)?;
+            run(&c, key)?;
+        }
+        assert_eq!(read(&profile)?.matches("# >>> Omarchy").count(), 1);
+        assert_eq!(read(&sp)?.matches("[palettes.omarchy]").count(), 1);
+        assert!(read(&sp)?.starts_with("palette = \"omarchy\""));
+        assert_eq!(read(&al)?.matches("omarchy.toml").count(), 1);
+        assert!(read(&wez)?.contains("brights = ["));
+        assert!(read(&bat)?.contains("--theme=\"Nord\""));
+        assert!(read(&lazy)?.starts_with(MARK));
+        c.restore = true;
+        for key in keys {
+            run(&c, key)?;
+        }
+        assert_eq!(read(profile)?, "# mine\n");
+        assert_eq!(fs::read(sp)?, star.as_bytes());
+        assert_eq!(read(al)?, "[window]\nopacity = 0.9\n");
+        assert!(wez.is_file());
+        assert_eq!(read(bat)?, "--paging=never\r\n--theme=old\r\n");
+        assert_eq!(read(mintty)?, "Font=Mine");
+        assert!(!lazy.exists());
+        Ok(())
+    }
+
+    #[test]
+    fn only_our_old_shell_colors_count_as_legacy() {
+        assert!(legacy(
+            "--color=fg:#f0f2f5,bg:#0a1220,hl:#b8b8b6,fg+:#ffffff,header:#fcfdfd"
+        ));
+        assert!(legacy(
+            "di=1;38;2;184;184;182:fi=38;2;240;242;245:*.jpg=38;2;228;139;122"
+        ));
+        assert!(!legacy("--height=40% --color=fg:#f0f2f5"));
+        assert!(!legacy("di=34:fi=0"));
+    }
+
+    #[test]
+    fn starship_keeps_later_edits() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let mut c = sandbox(dir.path())?;
+        let path = c.home.join(".config/starship.toml");
+        write(&path, "[directory]\nstyle = 'blue'\n")?;
+        run(&c, "starship")?;
+        write(&path, read(&path)?.replace("'blue'", "'red'"))?;
+        c.restore = true;
+        run(&c, "starship")?;
+        assert_eq!(read(path)?.trim_end(), "[directory]\nstyle = 'red'");
+        Ok(())
+    }
+
+    #[test]
+    fn btop_preinstall_and_selective_restore() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let mut c = sandbox(dir.path())?;
+        let path = dir.path().join("btop.conf");
+        let old = "color_theme = \"custom$1\"\r\n";
+        write(&path, old)?;
+        c.preinstall = true;
+        btop(&c, dir.path())?;
+        assert_eq!(read(&path)?, old);
+        assert!(dir.path().join("themes/omarchy-nord.theme").is_file());
+        assert!(!bak(&path).exists());
+        c.preinstall = false;
+        btop(&c, dir.path())?;
+        assert_eq!(read(&path)?, "color_theme = \"omarchy-nord\"\r\n");
+        write(&path, read(&path)? + "update_ms = 1000\n")?;
+        c.restore = true;
+        btop(&c, dir.path())?;
+        assert_eq!(read(path)?, format!("{old}update_ms = 1000\n"));
+        assert!(!dir.path().join("themes/omarchy-nord.theme").exists());
+        Ok(())
+    }
+
+    #[test]
+    fn protects_custom_configs_and_rejects_profile_injection() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let mut c = sandbox(dir.path())?;
+        let sp = c.home.join(".config/starship.toml");
+        let al = c.roaming.join("alacritty/alacritty.toml");
+        let oc = c.home.join(".config/opencode/cli.json");
+        write(&sp, "palette = 'mine'\n")?;
+        write(&al, "[general]\nimport = ['mine.toml']\n")?;
+        write(&oc, "{invalid")?;
+        run(&c, "starship")?;
+        run(&c, "alacritty")?;
+        assert!(run(&c, "opencode").is_err());
+        assert_eq!(read(sp)?, "palette = 'mine'\n");
+        assert_eq!(read(al)?, "[general]\nimport = ['mine.toml']\n");
+        assert_eq!(read(oc)?, "{invalid");
+        c.t["displayName"] = json!("abc\nWrite-Host injected");
+        assert!(run(&c, "shell").is_err());
+        assert!(!c.home.join("Documents").exists());
+        Ok(())
+    }
+}

@@ -29,7 +29,7 @@ applied to detected apps and skipped integrations are explained.
 
 ## Capabilities and Constraints
 
-The current implementation is PowerShell/WPF and supports Windows-native,
+The app is one Rust executable and supports Windows-native,
 terminal, editor, browser, launcher, shell, bar, and developer-tool themes.
 Some apps expose only dark mode or require an opt-in client plugin. Local
 restore snapshots remain machine-specific.

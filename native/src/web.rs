@@ -1,0 +1,1088 @@
+use crate::{Context, backup, read, write};
+use anyhow::{Result, ensure};
+use regex::{Captures, Regex};
+use std::{
+    env, fs, io,
+    os::windows::{ffi::OsStrExt, process::CommandExt},
+    path::{Path, PathBuf},
+    process::Command,
+    ptr::null_mut,
+    thread::sleep,
+    time::Duration,
+};
+use windows_sys::Win32::{
+    Foundation::*,
+    System::{Diagnostics::ToolHelp::*, Threading::*},
+};
+use winreg::{RegKey, enums::*};
+
+pub fn run(c: &Context, key: &str) -> Result<()> {
+    match key {
+        "firefox" => mozilla(c, "Mozilla/Firefox", "Firefox"),
+        "zen" => mozilla(c, "zen", "Zen Browser"),
+        "thunderbird" => mozilla(c, "Thunderbird", "Thunderbird"),
+        "omarchywm" => desktop(c),
+        "rainmeter" => rainmeter(c),
+        "spotify" => spotify(c),
+        "browsers" | "chrome" | "chromium" | "edge" | "brave" => browsers(c, key),
+        _ => anyhow::bail!("Unknown web integration {key}"),
+    }
+}
+
+fn value<'a>(c: &'a Context, key: &str) -> &'a str {
+    c.t[key].as_str().unwrap_or_default()
+}
+
+fn append(text: &mut String, block: &str) {
+    if !text.is_empty() && !text.ends_with('\n') {
+        text.push_str("\r\n");
+    }
+    text.push_str(block);
+    text.push_str("\r\n");
+}
+
+const ENABLE: &str = r#"user_pref("toolkit.legacyUserProfileCustomizations.stylesheets", true);"#;
+
+fn mozilla(c: &Context, dir: &str, label: &str) -> Result<()> {
+    let root = c.roaming.join(dir);
+    let ini = root.join("profiles.ini");
+    if !ini.is_file() {
+        return Ok(());
+    }
+    let start = format!("/* >>> Omarchy Theme Picker Windows: {label} >>> */");
+    let end = format!("/* <<< Omarchy Theme Picker Windows: {label} <<< */");
+    let marker = Regex::new(&format!(
+        r"(?s){}.*?{}\r?\n?",
+        regex::escape(&start),
+        regex::escape(&end)
+    ))?;
+    let pref = Regex::new(
+        r#"(?m)^[ \t]*user_pref\("toolkit\.legacyUserProfileCustomizations\.stylesheets",\s*[^;\r\n]+\);"#,
+    )?;
+    let mut seen = std::collections::HashSet::new();
+    for line in read(ini)?.lines() {
+        let Some((key, path)) = line.split_once('=') else {
+            continue;
+        };
+        if !key.trim().eq_ignore_ascii_case("Path") || path.trim().is_empty() {
+            continue;
+        }
+        let profile = root.join(path.trim());
+        let prefs = profile.join("prefs.js");
+        if !prefs.is_file() || !seen.insert(profile.clone()) {
+            continue;
+        }
+        if c.test
+            && !profile
+                .canonicalize()?
+                .starts_with(c.roaming.canonicalize()?)
+        {
+            continue;
+        }
+        let css = profile.join("chrome/userChrome.css");
+        let current = if css.try_exists()? {
+            read(&css)?
+        } else {
+            String::new()
+        };
+        let mut next = marker.replace_all(&current, "").into_owned();
+        let original = read(&prefs)?;
+        let mut updated = original.clone();
+        if c.restore {
+            let saved = profile.join("prefs.js.bak-omarchy");
+            if saved.is_file() {
+                let old = read(saved)?;
+                if let Some(m) = pref.find(&old) {
+                    if pref.is_match(&original) {
+                        updated = pref
+                            .replace_all(&original, regex::NoExpand(m.as_str()))
+                            .into_owned();
+                    } else {
+                        append(&mut updated, m.as_str());
+                    }
+                } else {
+                    updated = Regex::new(&format!(r"{}\r?\n?", pref.as_str()))?
+                        .replace_all(&original, "")
+                        .into_owned();
+                }
+                if !old.ends_with('\n') && updated == format!("{old}\r\n") {
+                    updated = old;
+                }
+            }
+            let saved = profile.join("chrome/userChrome.css.bak-omarchy");
+            if current != next && saved.is_file() {
+                let old = read(saved)?;
+                if !old.ends_with('\n') && next == format!("{old}\r\n") {
+                    next = old;
+                }
+            }
+        } else {
+            backup(&css)?;
+            backup(&prefs)?;
+            let block = format!(
+                "{start}\n:root {{ --omarchy-bg: {}; --omarchy-bg-dark: {}; --omarchy-fg: {}; --omarchy-accent: {}; --omarchy-selection: {}; }}",
+                value(c, "background"),
+                value(c, "backgroundDark"),
+                value(c, "foregroundBright"),
+                value(c, "accent"),
+                value(c, "selectionBackground")
+            );
+            let rules = r#"#navigator-toolbox, #zen-sidebar-top-buttons, #zen-tabs-wrapper, #sidebar-box, #sidebar-header, #sidebar-search-container { background: var(--omarchy-bg-dark) !important; color: var(--omarchy-fg) !important; }
+#nav-bar, #PersonalToolbar, #TabsToolbar { background: var(--omarchy-bg) !important; color: var(--omarchy-fg) !important; border-color: var(--omarchy-selection) !important; }
+.tabbrowser-tab[selected], .tabbrowser-tab[visuallyselected] { background: var(--omarchy-selection) !important; color: var(--omarchy-fg) !important; }
+.tabbrowser-tab[selected] .tab-label, .tabbrowser-tab[visuallyselected] .tab-label, #zen-sidebar-top-buttons toolbarbutton:hover { color: var(--omarchy-accent) !important; }
+#urlbar, #searchbar, .urlbar-input-container { background: var(--omarchy-bg-dark) !important; color: var(--omarchy-fg) !important; border-color: var(--omarchy-selection) !important; }
+#unifiedToolbar, #spacesToolbar, #folderPane, #threadPane, #messengerBody { background: var(--omarchy-bg-dark) !important; color: var(--omarchy-fg) !important; }
+#statuspanel-label { background: var(--omarchy-bg-dark) !important; color: var(--omarchy-fg) !important; border-color: var(--omarchy-accent) !important; }"#;
+            append(
+                &mut next,
+                &format!("{block}\n{rules}\n{end}").replace('\n', "\r\n"),
+            );
+            if pref.is_match(&original) {
+                updated = pref.replace_all(&original, ENABLE).into_owned();
+            } else {
+                append(&mut updated, ENABLE);
+            }
+        }
+        if current != next {
+            write(css, next)?;
+        }
+        if original != updated {
+            write(prefs, updated)?;
+        }
+    }
+    Ok(())
+}
+
+fn desktop(c: &Context) -> Result<()> {
+    let dir = c.home.join(".glzr");
+    let mut css = false;
+    let mut yaml = false;
+    for file in ["styles.css", "popup.css", "config.yaml"] {
+        let config = file == "config.yaml";
+        let path = dir
+            .join(if config { "glazewm" } else { "zebar/omarchy" })
+            .join(file);
+        let saved = dir.join("omarchy-originals").join(file);
+        if !path.is_file() || (c.restore && !saved.try_exists()?) {
+            continue;
+        }
+        let current = read(&path)?;
+        let original = if c.restore {
+            Some(read(&saved)?)
+        } else {
+            if !saved.try_exists()? {
+                write(saved, &current)?;
+            }
+            None
+        };
+        let next = if config {
+            borders(c, &current, original.as_deref())?
+        } else {
+            bar(c, &current, original.as_deref())?
+        };
+        if current != next {
+            write(path, next)?;
+            yaml |= config;
+            css |= !config;
+        }
+    }
+    if c.test || !(css || yaml) {
+        return Ok(());
+    }
+    let cli = program_files().join("glzr.io/GlazeWM/cli/glazewm.exe");
+    if cli.is_file() && running(Path::new("glazewm.exe"))? {
+        if yaml {
+            invoke(&cli, &["command", "wm-reload-config"])?;
+        }
+        if css {
+            processes(Path::new("zebar.exe"), true)?;
+            invoke(&cli, &["command", "shell-exec", "zebar"])?;
+        }
+    }
+    Ok(())
+}
+
+fn bar(c: &Context, current: &str, original: Option<&str>) -> Result<String> {
+    let var = Regex::new(r"(--([\w-]+):\s*)(#[\da-fA-F]{6})\b")?;
+    let mut old = std::collections::HashMap::new();
+    for m in var.captures_iter(original.unwrap_or_default()) {
+        old.entry(m.get(2).unwrap().as_str())
+            .or_insert(m.get(3).unwrap().as_str());
+    }
+    let mut next = var
+        .replace_all(current, |m: &Captures| {
+            let key = &m[2];
+            let color = if original.is_some() {
+                old.get(key).copied().unwrap_or("")
+            } else {
+                match key {
+                    "line" => c.t["extra"]["border"].as_str().unwrap_or_default(),
+                    _ => value(
+                        c,
+                        match key {
+                            "bg" => "background",
+                            "bg2" => "backgroundDark",
+                            "fg" => "foreground",
+                            "fg-hi" => "foregroundBright",
+                            "dim" => "brightBlack",
+                            "accent" => "accent",
+                            "green" => "green",
+                            "warn" => "yellow",
+                            "crit" => "red",
+                            _ => "",
+                        },
+                    ),
+                }
+            };
+            if color.is_empty() {
+                m[0].to_owned()
+            } else {
+                format!("{}{color}", &m[1])
+            }
+        })
+        .into_owned();
+    let tint = if let Some(src) = original {
+        Regex::new(r"--hover:\s*rgb\(([\d ]+) /")?
+            .captures(src)
+            .map(|m| m[1].to_owned())
+    } else {
+        let rgb = u32::from_str_radix(value(c, "accent").trim_start_matches('#'), 16)?;
+        Some(format!("{} {} {}", rgb >> 16, (rgb >> 8) & 255, rgb & 255))
+    };
+    if let Some(tint) = tint {
+        next = Regex::new(r"rgb\(\d+ \d+ \d+ /")?
+            .replace_all(&next, format!("rgb({tint} /"))
+            .into_owned();
+    }
+    for (selector, key) in [
+        (".ws.displayed:not(.focused)", "foregroundBright"),
+        (".cal td.out", "black"),
+        (".cal td.we", "brightMagenta"),
+    ] {
+        let rx = Regex::new(&format!(
+            r"({}\s*\{{\s*color:\s*)(#[\da-fA-F]{{6}})\b",
+            regex::escape(selector)
+        ))?;
+        let color = match original {
+            Some(src) => rx
+                .captures(src)
+                .and_then(|m| m.get(2))
+                .map_or("", |m| m.as_str()),
+            None => value(c, key),
+        };
+        if !color.is_empty() {
+            next = rx
+                .replace_all(&next, |m: &Captures| format!("{}{color}", &m[1]))
+                .into_owned();
+        }
+    }
+    Ok(next)
+}
+
+fn borders(c: &Context, current: &str, original: Option<&str>) -> Result<String> {
+    let color = Regex::new(r#"^color:\s*['"]?(#[a-fA-F0-9]{6})\b"#)?;
+    let scan = |text: &str| {
+        let mut ranges = [None, None];
+        let mut group = None;
+        let mut border = None;
+        let mut offset = 0;
+        for line in text.split_inclusive('\n') {
+            let start = offset;
+            offset += line.len();
+            let content = line.trim_start();
+            if content.is_empty() || content.starts_with('#') {
+                continue;
+            }
+            let indent = line.len() - content.len();
+            let name = content.split('#').next().unwrap().trim_end();
+            if group.is_some_and(|(_, depth)| indent <= depth) {
+                group = None;
+                border = None;
+            }
+            if border.is_some_and(|depth| indent <= depth) {
+                border = None;
+            }
+            if name == "focused_window:" || name == "other_windows:" {
+                group = Some((usize::from(name == "other_windows:"), indent));
+                border = None;
+            } else if name == "border:" {
+                border = Some(indent);
+            } else if let (Some((i, _)), Some(_), Some(m)) =
+                (group, border, color.captures(content))
+            {
+                let pos = start + indent + m.get(1).unwrap().start();
+                ranges[i] = Some(pos..pos + 7);
+            }
+        }
+        ranges
+    };
+    let saved = scan(original.unwrap_or_default());
+    let mut next = current.to_owned();
+    for (i, range) in scan(current).into_iter().enumerate() {
+        let Some(range) = range else { continue };
+        let (extra, fallback) = [("activeBorder", "accent"), ("gutter", "brightBlack")][i];
+        let hex = match original {
+            Some(src) => saved[i].clone().map_or("", |r| &src[r]),
+            None => c.t["extra"][extra]
+                .as_str()
+                .filter(|s| !s.is_empty())
+                .unwrap_or(value(c, fallback)),
+        };
+        if !hex.is_empty() {
+            ensure!(
+                hex.len() == 7
+                    && hex.starts_with('#')
+                    && hex[1..].bytes().all(|b| b.is_ascii_hexdigit()),
+                "Invalid border color"
+            );
+            next.replace_range(range, hex);
+        }
+    }
+    Ok(next)
+}
+
+fn program_files() -> PathBuf {
+    env::var_os("ProgramFiles")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from(r"C:\Program Files"))
+}
+fn on_path(name: &str) -> Option<PathBuf> {
+    env::split_paths(&env::var_os("PATH")?)
+        .filter(|p| p.is_absolute())
+        .map(|p| p.join(name))
+        .find(|p| p.is_file())
+}
+fn command(exe: &Path) -> Command {
+    let mut cmd = Command::new(exe);
+    cmd.creation_flags(CREATE_NO_WINDOW);
+    cmd
+}
+fn invoke(exe: &Path, args: &[&str]) -> Result<String> {
+    let output = command(exe).args(args).output()?;
+    ensure!(
+        output.status.success(),
+        "{} {} failed: {}",
+        exe.display(),
+        args[0],
+        String::from_utf8_lossy(&output.stderr)
+    );
+    Ok(String::from_utf8(output.stdout)?.trim_end().to_owned())
+}
+
+fn skin(c: &Context) -> Vec<u8> {
+    let hex = |key| value(c, key).trim_start_matches('#');
+    let ini = format!(
+        "; created by Omarchy for Windows - {}: clock + date + accent bar
+[Rainmeter]
+Update=1000
+AccurateText=1
+[Variables]
+Accent={}
+Fg={}
+FgBright={}
+[MeasureTime]
+Measure=Time
+Format=%H:%M
+[MeasureDate]
+Measure=Time
+Format=%A, %d %B
+[Bar]
+Meter=Shape
+Shape=Rectangle 0,0,200,4,2 | Fill Color #Accent# | StrokeWidth 0
+[Clock]
+Meter=String
+MeasureName=MeasureTime
+X=0
+Y=8
+FontFace=JetBrainsMono Nerd Font
+FontColor=#FgBright#
+FontSize=42
+FontWeight=600
+AntiAlias=1
+Text=%1
+[Date]
+Meter=String
+MeasureName=MeasureDate
+X=0
+Y=0R
+FontFace=JetBrainsMono Nerd Font
+FontColor=#Fg#
+FontSize=13
+AntiAlias=1
+Text=%1
+",
+        value(c, "displayName"),
+        hex("accent"),
+        hex("foreground"),
+        hex("foregroundBright")
+    );
+    std::iter::once(0xfeff)
+        .chain(ini.replace('\n', "\r\n").encode_utf16())
+        .flat_map(u16::to_le_bytes)
+        .collect()
+}
+
+fn rainmeter(c: &Context) -> Result<()> {
+    let path = c.home.join("Documents/Rainmeter/Skins/Omarchy/Omarchy.ini");
+    let exe = program_files().join("Rainmeter/Rainmeter.exe");
+    let exe = if c.test || exe.is_file() {
+        exe
+    } else if let Some(p) = on_path("Rainmeter.exe") {
+        p
+    } else {
+        return Ok(());
+    };
+    if c.restore {
+        if !c.test && running(&exe)? {
+            invoke(&exe, &["!DeactivateConfig", "Omarchy"])?;
+        }
+        return Ok(());
+    }
+    let ini = skin(c);
+    let changed = !path.try_exists()? || fs::read(&path)? != ini;
+    if changed {
+        write(path, ini)?;
+    }
+    if c.test {
+        return Ok(());
+    }
+    let live = running(&exe)?;
+    if !live {
+        command(&exe).spawn()?;
+        sleep(Duration::from_secs(1));
+    }
+    if changed || !live {
+        invoke(&exe, &["!RefreshApp"])?;
+        sleep(Duration::from_millis(500));
+    }
+    invoke(&exe, &["!ActivateConfig", "Omarchy", "Omarchy.ini"])?;
+    if changed {
+        invoke(&exe, &["!Refresh", "Omarchy"])?;
+    }
+    Ok(())
+}
+
+fn scheme(c: &Context) -> String {
+    let mut text = String::from("[omarchy]\r\n");
+    for (name, key) in [
+        ("text", "foregroundBright"),
+        ("subtext", "muted"),
+        ("main", "background"),
+        ("sidebar", "backgroundDark"),
+        ("player", "backgroundDark"),
+        ("card", "black"),
+        ("shadow", "backgroundDark"),
+        ("selected-row", "foreground"),
+        ("button", "accent"),
+        ("button-active", "accent"),
+        ("button-disabled", "brightBlack"),
+        ("tab-active", "selectionBackground"),
+        ("notification", "accent"),
+        ("notification-error", "red"),
+        ("misc", "brightBlack"),
+    ] {
+        let color = value(c, key).trim_start_matches('#');
+        text.push_str(&format!("{name} = {color}\r\n"));
+    }
+    text
+}
+
+fn spotify(c: &Context) -> Result<()> {
+    if c.test {
+        return Ok(());
+    }
+    let Some(exe) = on_path("spicetify.exe") else {
+        return Ok(());
+    };
+    let output = invoke(&exe, &["path", "userdata"])?;
+    let base = Path::new(output.lines().next().unwrap_or_default());
+    ensure!(base.is_absolute(), "Invalid Spicetify userdata directory");
+    let dir = base.join("Themes/Omarchy");
+    let previous = dir.join("previous.txt");
+    if c.restore {
+        if !previous.try_exists()? {
+            return Ok(());
+        }
+        let was = read(&previous)?;
+        let mut lines = was.lines();
+        invoke(
+            &exe,
+            &[
+                "config",
+                "current_theme",
+                lines.next().unwrap_or_default(),
+                "color_scheme",
+                lines.next().unwrap_or_default(),
+            ],
+        )?;
+    } else {
+        let theme = invoke(&exe, &["config", "current_theme"])?;
+        let color = invoke(&exe, &["config", "color_scheme"])?;
+        if !previous.try_exists()? {
+            write(&previous, format!("{theme}\r\n{color}\r\n"))?;
+        }
+        let path = dir.join("color.ini");
+        let css = dir.join("user.css");
+        let ini = scheme(c);
+        let same = path.try_exists()? && read(&path)?.trim() == ini.trim();
+        if !same {
+            write(path, ini)?;
+        }
+        if !css.try_exists()? {
+            write(css, "")?;
+        } else if same && theme == "Omarchy" && color == "omarchy" {
+            return Ok(());
+        }
+        invoke(
+            &exe,
+            &[
+                "config",
+                "current_theme",
+                "Omarchy",
+                "color_scheme",
+                "omarchy",
+            ],
+        )?;
+    }
+    command(&exe).arg("apply").spawn()?;
+    if c.restore {
+        fs::remove_file(previous)?;
+    }
+    Ok(())
+}
+
+fn running(path: &Path) -> Result<bool> {
+    processes(path, false)
+}
+
+fn processes(path: &Path, stop: bool) -> Result<bool> {
+    use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
+    let name = path.file_name().unwrap().to_string_lossy();
+    let mut found = false;
+    unsafe {
+        let raw = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+        if raw == INVALID_HANDLE_VALUE {
+            return Err(io::Error::last_os_error().into());
+        }
+        let snapshot = OwnedHandle::from_raw_handle(raw);
+        let mut entry = PROCESSENTRY32W {
+            dwSize: size_of::<PROCESSENTRY32W>() as u32,
+            ..Default::default()
+        };
+        let mut ok = Process32FirstW(snapshot.as_raw_handle(), &mut entry);
+        while ok != 0 {
+            let len = entry
+                .szExeFile
+                .iter()
+                .position(|&v| v == 0)
+                .unwrap_or(entry.szExeFile.len());
+            if String::from_utf16_lossy(&entry.szExeFile[..len]).eq_ignore_ascii_case(&name) {
+                let access = PROCESS_QUERY_LIMITED_INFORMATION
+                    | if stop {
+                        PROCESS_TERMINATE | PROCESS_SYNCHRONIZE
+                    } else {
+                        0
+                    };
+                let handle = OpenProcess(access, 0, entry.th32ProcessID);
+                if !handle.is_null() {
+                    let process = OwnedHandle::from_raw_handle(handle);
+                    let mut buf = vec![0u16; 32768];
+                    let mut n = buf.len() as u32;
+                    if QueryFullProcessImageNameW(handle, 0, buf.as_mut_ptr(), &mut n) != 0 {
+                        let full = String::from_utf16_lossy(&buf[..n as usize]);
+                        let actual = Path::new(&full);
+                        if path.is_absolute() && full.eq_ignore_ascii_case(&path.to_string_lossy())
+                            || !path.is_absolute()
+                                && actual.file_name().is_some_and(|s| {
+                                    s.to_string_lossy().eq_ignore_ascii_case(&name)
+                                })
+                        {
+                            if !stop {
+                                return Ok(true);
+                            }
+                            ensure!(
+                                TerminateProcess(process.as_raw_handle(), 0) != 0
+                                    && WaitForSingleObject(handle, 3000) == WAIT_OBJECT_0,
+                                "Could not stop {name}"
+                            );
+                            found = true;
+                        }
+                    }
+                }
+            }
+            ok = Process32NextW(snapshot.as_raw_handle(), &mut entry);
+        }
+    }
+    Ok(found)
+}
+
+const BROWSERS: [(&str, &str, &str); 4] = [
+    (
+        "chrome",
+        r"SOFTWARE\Policies\Google\Chrome",
+        r"Google\Chrome\Application\chrome.exe",
+    ),
+    (
+        "chromium",
+        r"SOFTWARE\Policies\Chromium",
+        r"Chromium\Application\chrome.exe",
+    ),
+    (
+        "edge",
+        r"SOFTWARE\Policies\Microsoft\Edge",
+        r"Microsoft\Edge\Application\msedge.exe",
+    ),
+    (
+        "brave",
+        r"SOFTWARE\Policies\BraveSoftware\Brave",
+        r"BraveSoftware\Brave-Browser\Application\brave.exe",
+    ),
+];
+
+fn browser_color(c: &Context) -> Result<String> {
+    let file = c
+        .root
+        .join("themes")
+        .join(value(c, "name"))
+        .join("chromium.theme");
+    if file.is_file() {
+        let rgb = read(file)?
+            .split(',')
+            .map(|s| s.trim().parse::<u8>())
+            .collect::<std::result::Result<Vec<_>, _>>();
+        if let Ok(rgb) = rgb
+            && let [r, g, b] = rgb.as_slice()
+        {
+            return Ok(format!("#{r:02x}{g:02x}{b:02x}"));
+        }
+    }
+    Ok(value(c, "background").to_owned())
+}
+
+fn browsers(c: &Context, key: &str) -> Result<()> {
+    if c.test {
+        return Ok(());
+    }
+    let color = if c.restore {
+        String::new()
+    } else {
+        browser_color(c)?
+    };
+    let hkcu = RegKey::predef(HKEY_CURRENT_USER);
+    let pf = program_files();
+    let x86 = env::var_os("ProgramFiles(x86)")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| pf.clone());
+    for (app, path, rel) in BROWSERS {
+        if key != "browsers" && key != app {
+            continue;
+        }
+        let dirs: &[&Path] = match app {
+            "edge" => &[&x86, &pf],
+            "chromium" => &[&c.local, &pf],
+            "chrome" => &[&pf, &x86, &c.local],
+            _ => &[&pf, &c.local],
+        };
+        let exe = dirs.iter().map(|d| d.join(rel)).find(|p| p.is_file());
+        let existing = match hkcu.open_subkey_with_flags(path, KEY_QUERY_VALUE) {
+            Ok(k) => Some(k),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => None,
+            Err(e) => return Err(e.into()),
+        };
+        if existing.is_none() && (c.restore || exe.is_none()) {
+            continue;
+        }
+        let values = [
+            ("BrowserThemeColor", color.as_str()),
+            ("BrowserColorScheme", "device"),
+        ];
+        if existing.is_some_and(|k| {
+            values.iter().all(|(name, v)| {
+                if c.restore {
+                    k.get_raw_value(name)
+                        .is_err_and(|e| e.kind() == io::ErrorKind::NotFound)
+                } else {
+                    k.get_value::<String, _>(name)
+                        .is_ok_and(|old| old.eq_ignore_ascii_case(v))
+                }
+            })
+        }) {
+            continue;
+        }
+        let open = || match hkcu.open_subkey_with_flags(path, KEY_SET_VALUE) {
+            Err(e) if e.kind() == io::ErrorKind::NotFound => hkcu
+                .create_subkey_with_flags(path, KEY_SET_VALUE)
+                .map(|p| p.0),
+            other => other,
+        };
+        let policy = match open() {
+            Err(e) if e.kind() == io::ErrorKind::PermissionDenied => {
+                request_access(app)?;
+                open()?
+            }
+            other => other?,
+        };
+        for (name, v) in values {
+            if c.restore {
+                if let Err(e) = policy.delete_value(name)
+                    && e.kind() != io::ErrorKind::NotFound
+                {
+                    return Err(e.into());
+                }
+            } else {
+                policy.set_value(name, &v)?;
+            }
+        }
+        if let Some(exe) = exe
+            && running(&exe)?
+        {
+            command(&exe)
+                .args(["--refresh-platform-policy", "--no-startup-window"])
+                .spawn()?;
+        }
+    }
+    Ok(())
+}
+
+use std::sync::atomic::{AtomicBool, Ordering};
+
+// Without the startup hook, relaunching the executable would start another tray.
+static SETUP_REGISTERED: AtomicBool = AtomicBool::new(false);
+
+fn request_access(app: &str) -> Result<()> {
+    ensure!(
+        SETUP_REGISTERED.load(Ordering::Relaxed),
+        "Browser policy needs elevation. Call web::browser_setup(&args) before CLI dispatch."
+    );
+    use windows_sys::Win32::UI::Shell::{
+        SEE_MASK_NOCLOSEPROCESS, SHELLEXECUTEINFOW, ShellExecuteExW,
+    };
+    let exe: Vec<_> = env::current_exe()?
+        .as_os_str()
+        .encode_wide()
+        .chain([0])
+        .collect();
+    let args: Vec<_> = format!("--browser-setup {app} {}\0", std::process::id())
+        .encode_utf16()
+        .collect();
+    let mut info = SHELLEXECUTEINFOW {
+        cbSize: size_of::<SHELLEXECUTEINFOW>() as u32,
+        fMask: SEE_MASK_NOCLOSEPROCESS,
+        lpVerb: windows_sys::core::w!("runas"),
+        lpFile: exe.as_ptr(),
+        lpParameters: args.as_ptr(),
+        ..Default::default()
+    };
+    unsafe {
+        if ShellExecuteExW(&mut info) == 0 {
+            return Err(io::Error::last_os_error().into());
+        }
+        ensure!(!info.hProcess.is_null(), "Could not start browser setup");
+        let result = WaitForSingleObject(info.hProcess, INFINITE);
+        CloseHandle(info.hProcess);
+        ensure!(result == WAIT_OBJECT_0, "Browser setup failed");
+    }
+    Ok(())
+}
+
+// Call before normal CLI dispatch. Never accept an arbitrary registry path.
+pub fn browser_setup(args: &[String]) -> Result<bool> {
+    use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
+    use windows_sys::Win32::Security::{Authorization::*, *};
+    if args.first().is_none_or(|s| s != "--browser-setup") {
+        SETUP_REGISTERED.store(true, Ordering::Relaxed);
+        return Ok(false);
+    }
+    ensure!(
+        args.len() == 3 && env::var_os("OMARCHY_TEST").is_none(),
+        "Invalid browser setup"
+    );
+    let (_, path, _) = BROWSERS
+        .into_iter()
+        .find(|(app, _, _)| *app == args[1])
+        .ok_or_else(|| anyhow::anyhow!("Unknown browser"))?;
+    let pid = args[2].parse()?;
+    unsafe {
+        // Read the invoking user's SID even if UAC used a different administrator.
+        let handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+        if handle.is_null() {
+            return Err(io::Error::last_os_error().into());
+        }
+        let process = OwnedHandle::from_raw_handle(handle);
+        let mut token = null_mut();
+        if OpenProcessToken(process.as_raw_handle(), TOKEN_QUERY, &mut token) == 0 {
+            return Err(io::Error::last_os_error().into());
+        }
+        let token = OwnedHandle::from_raw_handle(token);
+        let mut buf = [0usize; 64];
+        let mut len = 0;
+        if GetTokenInformation(
+            token.as_raw_handle(),
+            TokenUser,
+            buf.as_mut_ptr().cast(),
+            std::mem::size_of_val(&buf) as u32,
+            &mut len,
+        ) == 0
+        {
+            return Err(io::Error::last_os_error().into());
+        }
+        let sid = (*buf.as_ptr().cast::<TOKEN_USER>()).User.Sid;
+        let mut p = null_mut();
+        if ConvertSidToStringSidW(sid, &mut p) == 0 {
+            return Err(io::Error::last_os_error().into());
+        }
+        let mut n = 0;
+        while *p.add(n) != 0 {
+            n += 1;
+        }
+        let user = String::from_utf16_lossy(std::slice::from_raw_parts(p, n));
+        LocalFree(p.cast());
+        let (key, _) = RegKey::predef(HKEY_USERS)
+            .create_subkey_with_flags(format!(r"{user}\{path}"), KEY_ALL_ACCESS)?;
+        let handle = key.raw_handle() as HANDLE;
+        let mut old = null_mut();
+        let mut descriptor = null_mut();
+        let status = GetSecurityInfo(
+            handle,
+            SE_REGISTRY_KEY,
+            DACL_SECURITY_INFORMATION,
+            null_mut(),
+            null_mut(),
+            &mut old,
+            null_mut(),
+            &mut descriptor,
+        );
+        if status != 0 {
+            return Err(io::Error::from_raw_os_error(status as i32).into());
+        }
+        let entry = EXPLICIT_ACCESS_W {
+            grfAccessPermissions: KEY_QUERY_VALUE | KEY_SET_VALUE,
+            grfAccessMode: GRANT_ACCESS,
+            Trustee: TRUSTEE_W {
+                TrusteeForm: TRUSTEE_IS_SID,
+                TrusteeType: TRUSTEE_IS_USER,
+                ptstrName: sid.cast(),
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        let mut acl = null_mut();
+        let mut result = SetEntriesInAclW(1, &entry, old, &mut acl);
+        if result == 0 {
+            result = SetSecurityInfo(
+                handle,
+                SE_REGISTRY_KEY,
+                DACL_SECURITY_INFORMATION,
+                null_mut(),
+                null_mut(),
+                acl,
+                null_mut(),
+            );
+            LocalFree(acl.cast());
+        }
+        LocalFree(descriptor);
+        if result != 0 {
+            return Err(io::Error::from_raw_os_error(result as i32).into());
+        }
+    }
+    Ok(true)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn fixture(root: &Path) -> Context {
+        Context {
+            root: root.into(),
+            home: root.into(),
+            local: root.join("Local"),
+            roaming: root.join("AppData"),
+            t: serde_json::json!({"name":"sample","displayName":"Café","accent":"#0102fe","background":"#000000",
+                "backgroundDark":"#101010","foreground":"#aaaaaa","foregroundBright":"#ffffff","muted":"#888888",
+                "selectionBackground":"#ab1234","brightBlack":"#333333","black":"#121212","extra":{"gutter":"#444444"}}),
+            restore: false,
+            test: true,
+            preinstall: false,
+            wallpaper: String::new(),
+        }
+    }
+
+    #[test]
+    fn profiles_preserve_edits_and_restore_preferences() -> Result<()> {
+        let tmp = tempfile::tempdir()?;
+        let mut c = fixture(tmp.path());
+        for (key, dir) in [
+            ("firefox", "Mozilla/Firefox"),
+            ("zen", "zen"),
+            ("thunderbird", "Thunderbird"),
+        ] {
+            let root = c.roaming.join(dir);
+            let css = root.join("Profiles/a/chrome/userChrome.css");
+            let prefs = root.join("Profiles/a/prefs.js");
+            let second = root.join("Profiles/b/prefs.js");
+            let old = ENABLE.replace("true", "false");
+            write(
+                root.join("profiles.ini"),
+                format!(
+                    "IsRelative=1\nPath=Profiles/a\nPath=Profiles/a\nPath={}\nPath=missing\n",
+                    second.parent().unwrap().display()
+                ),
+            )?;
+            write(&prefs, &old)?;
+            write(&css, "/* mine */")?;
+            write(&second, "// original")?;
+            c.restore = false;
+            run(&c, key)?;
+            let first = read(&css)?;
+            run(&c, key)?;
+            assert_eq!(first, read(&css)?);
+            assert_eq!(first.matches("/* >>>").count(), 1);
+            assert!(first.contains("--omarchy-accent: #0102fe"));
+            assert_eq!(read(&prefs)?, ENABLE);
+            assert!(read(&second)?.contains(ENABLE));
+            write(&css, format!("{first}/* later */"))?;
+            write(&prefs, format!("{ENABLE}\n// later"))?;
+            c.restore = true;
+            run(&c, key)?;
+            assert_eq!(read(css)?, "/* mine */\r\n/* later */");
+            assert_eq!(read(prefs)?, format!("{old}\n// later"));
+            assert_eq!(read(second)?, "// original");
+            assert!(!root.join("missing").exists());
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn all_desktop_palettes_and_restore() -> Result<()> {
+        let tmp = tempfile::tempdir()?;
+        let mut c = fixture(tmp.path());
+        let dir = c.home.join(".glzr");
+        let bar = dir.join("zebar/omarchy");
+        let yaml = dir.join("glazewm/config.yaml");
+        let original = "focused_window:\n  border:\n    color: '#112233'\nother_windows:\n  border:\n    color: \"#445566\"\nuntouched:\n  color: '#123456'\n";
+        write(&yaml, original)?;
+        let keys = [
+            ("bg", "background"),
+            ("bg2", "backgroundDark"),
+            ("fg", "foreground"),
+            ("fg-hi", "foregroundBright"),
+            ("line", "border"),
+            ("dim", "brightBlack"),
+            ("accent", "accent"),
+            ("green", "green"),
+            ("warn", "yellow"),
+            ("crit", "red"),
+        ];
+        let css = keys
+            .iter()
+            .map(|(k, _)| format!("--{k}: #112233; "))
+            .collect::<String>();
+        let paths = [bar.join("styles.css"), bar.join("popup.css")];
+        for p in &paths {
+            write(p, &css)?
+        }
+        for theme in crate::themes(Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap())? {
+            c.t = theme;
+            run(&c, "omarchywm")?;
+            for p in &paths {
+                let output = read(p)?;
+                for (k, v) in keys {
+                    let expected = if v == "border" {
+                        &c.t["extra"][v]
+                    } else {
+                        &c.t[v]
+                    };
+                    assert!(
+                        output.contains(&format!("--{k}: {};", expected.as_str().unwrap())),
+                        "{} {k}",
+                        c.t["name"]
+                    );
+                }
+            }
+            let active = c.t["extra"]["activeBorder"]
+                .as_str()
+                .unwrap_or(value(&c, "accent"));
+            assert_eq!(
+                read(&yaml)?,
+                original
+                    .replace("#112233", active)
+                    .replace("#445566", c.t["extra"]["gutter"].as_str().unwrap())
+            );
+        }
+        c.restore = true;
+        run(&c, "omarchywm")?;
+        assert_eq!(read(yaml)?, original);
+        for p in paths {
+            assert_eq!(read(p)?, css)
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn desktop_restores_colors_without_reverting_layout() -> Result<()> {
+        let tmp = tempfile::tempdir()?;
+        let mut c = fixture(tmp.path());
+        let dir = c.home.join(".glzr");
+        let css = dir.join("zebar/omarchy/styles.css");
+        let yaml = dir.join("glazewm/config.yaml");
+        let bar = ":root { --bg: #123456; --hover: rgb(5 6 7 / 18%); --unknown: #abcdef; }\n.cal td.out { color: #cccccc; }";
+        let config = "focused_window:\r\n  border:\r\n    color: '#112233'\r\n  shadow:\r\n    color: '#123456'\r\nother_windows:\r\n  border:\r\n    color: \"#445566\"";
+        write(&css, bar)?;
+        write(&yaml, config)?;
+        run(&c, "omarchywm")?;
+        assert_eq!(
+            read(&yaml)?,
+            config
+                .replace("#112233", "#0102fe")
+                .replace("#445566", "#444444")
+        );
+        let applied = read(&css)?;
+        assert!(applied.contains("rgb(1 2 254 /") && applied.contains("color: #121212"));
+        write(&css, format!("{applied}\n/* later */"))?;
+        c.t["accent"] = serde_json::json!("#ffffff");
+        run(&c, "omarchywm")?;
+        c.restore = true;
+        run(&c, "omarchywm")?;
+        assert_eq!(read(css)?, format!("{bar}\n/* later */"));
+        assert_eq!(read(yaml)?, config);
+        Ok(())
+    }
+
+    #[test]
+    fn browser_rgb_override_rejects_invalid_channels() -> Result<()> {
+        let tmp = tempfile::tempdir()?;
+        let c = fixture(tmp.path());
+        let file = c.root.join("themes/sample/chromium.theme");
+        write(&file, " 1, 15, 255\r\n")?;
+        assert_eq!(browser_color(&c)?, "#010fff");
+        for invalid in ["0,1", "0,0,256", "0,0,0,1"] {
+            write(&file, invalid)?;
+            assert_eq!(browser_color(&c)?, "#000000");
+        }
+        run(&c, "browsers")
+    }
+
+    #[test]
+    fn native_skin_encoding_and_spicetify_colors() -> Result<()> {
+        let tmp = tempfile::tempdir()?;
+        let c = fixture(tmp.path());
+        run(&c, "rainmeter")?;
+        let bytes = fs::read(c.home.join("Documents/Rainmeter/Skins/Omarchy/Omarchy.ini"))?;
+        assert_eq!(&bytes[..2], &[255, 254]);
+        let ini = String::from_utf16(
+            &bytes[2..]
+                .chunks_exact(2)
+                .map(|b| u16::from_le_bytes([b[0], b[1]]))
+                .collect::<Vec<_>>(),
+        )?;
+        assert!(ini.contains("Café") && ini.contains("Accent=0102fe\r\n"));
+        let colors = scheme(&c);
+        assert!(
+            colors.contains("subtext = 888888\r\n")
+                && colors.contains("button-active = 0102fe\r\n")
+        );
+        run(&c, "spotify")
+    }
+}
