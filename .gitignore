@@ -3,6 +3,7 @@ logs/
 dist/
 app/bin/
 app/obj/
+native/target/
 *.bak-omarchy
 *.bak-claude
 
