@@ -20,3 +20,24 @@ Microsoft/
 Thumbs.db
 Desktop.ini
 .DS_Store
+
+# Local workspace settings and planning notes
+AGENTS.md
+AGENT.md
+CLAUDE.md
+GEMINI.md
+.agent/
+.agents/
+.agent.d/
+agent.d/
+.codex/
+.claude/
+.cursor/
+.cursorrules
+.github/copilot-instructions.md
+.opencode/
+opencode.json
+opencode.jsonc
+/PRODUCT.md
+/docs/superpowers/
+/tasks/

@@ -159,6 +159,7 @@ mod tests {
             .write_all(z.finish()?.get_ref())?;
         assert!(bundled(&exe)?);
         let root = tmp.path().join("Programs/Omarchy");
+        fs::create_dir_all(&root)?;
         install(&exe, &root)?;
         assert_eq!(read(root.join(updates::EXE))?, updates::EXE);
         assert_eq!(fs::read_dir(root.parent().unwrap())?.count(), 1);

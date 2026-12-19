@@ -367,16 +367,21 @@ impl eframe::App for Picker {
                                 self.open_panel(panel)
                             }
                         }
-                        let menu = egui::Popup::menu(&ui.button("Install theme")).close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside);
+                        let install = ui.button("Install theme");
+                        let menu = egui::Popup::menu(&install).close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside);
                         menu.show(|ui| {
-                            ui.label("Trust the source first. Themes can run Lua and install editor extensions.");
-                            ui.add(
+                            ui.label("Use trusted themes only. They can run Lua and install editor extensions.");
+                            let url = ui.add(
                                 egui::TextEdit::singleline(&mut self.url)
                                     .align(egui::Align2::LEFT_CENTER)
                                     .hint_text("https://github.com/owner/theme")
                                     .desired_width(300.),
                             );
-                            if ui.add_enabled(self.job.is_none(), egui::Button::new("Install")).clicked() {
+                            if install.clicked() {
+                                url.request_focus();
+                            }
+                            let ready = self.job.is_none() && !self.url.trim().is_empty();
+                            if ui.add_enabled(ready, egui::Button::new("Install")).clicked() {
                                 let root = self.root.clone();
                                 let url = self.url.clone();
                                 self.logs.clear();

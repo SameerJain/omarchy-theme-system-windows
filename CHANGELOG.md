@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.1.4
+
+- Paste a GitHub link as soon as you open **Install theme**. The Install button stays disabled until you enter a link.
+- Run Setup again to replace a missing app executable while keeping the previous backup and edited themes.
+
 ## 2.1.3
 
 Download `OmarchyThemeSystem-Setup.exe` and open it. Nothing to extract. The zip is still here for the Update button.

@@ -19,8 +19,8 @@ or use the tray menu to switch themes daily. **History** recalls the last 20 cha
 
 ## Import from GitHub
 
-Paste a trusted repository or theme folder URL into **Install theme** and click
-**Install**. Find it under **Non-Omarchy**. Use **Manage** to update or remove it.
+Open **Install theme**, paste a trusted GitHub repository or theme folder URL,
+then click **Install**. Find it under **Non-Omarchy**. Use **Manage** to update or remove it.
 
 Themes can install editor extensions and run Lua code in Neovim. Check the source first.
 

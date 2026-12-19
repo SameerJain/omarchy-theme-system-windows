@@ -218,16 +218,19 @@ pub fn install_release(root: &Path, stage: &Path) -> Result<()> {
     }
     ensure!(theme_count > 0, "Missing bundled themes");
     let exe = root.join(EXE);
-    check_path(&exe)?;
     check_path(&root.join("VERSION"))?;
-    let previous = previous(root);
-    // Reinstalling the current version can leave the same backup name.
-    if previous.try_exists()? {
-        check_path(&previous)?;
-        ensure!(previous.is_file(), "Unexpected backup directory");
-        moves.push((previous.clone(), backup.path().join("previous.exe")));
+    // A repair may have only the backup left. Keep it until there is an exe to rotate.
+    if exe.try_exists()? {
+        check_path(&exe)?;
+        ensure!(exe.is_file(), "Expected an executable file");
+        let previous = previous(root);
+        if previous.try_exists()? {
+            check_path(&previous)?;
+            ensure!(previous.is_file(), "Unexpected backup directory");
+            moves.push((previous.clone(), backup.path().join("previous.exe")));
+        }
+        moves.push((exe.clone(), previous));
     }
-    moves.push((exe.clone(), previous));
     moves.push((stage.join(EXE), exe));
     // The final rename replaces VERSION atomically. Nothing fallible follows it.
     moves.push((stage.join("VERSION"), root.join("VERSION")));
@@ -364,6 +367,14 @@ mod tests {
         assert_eq!(read(root.join("themes/edited/colors.toml"))?, "my edits");
         assert_eq!(read(root.join("themes/community/colors.toml"))?, "custom");
         assert!(root.join("themes/community/windows.json").is_file());
+
+        // Reinstall after a missing executable without losing the existing backup.
+        fs::remove_file(root.join(EXE))?;
+        let repair = tmp.path().join("repair");
+        unpack(&zip, &repair)?;
+        install_release(&root, &repair.join("OmarchyThemeSystem"))?;
+        assert_eq!(read(root.join(EXE))?, "new");
+        assert_eq!(read(previous(&root))?, "old");
         Ok(())
     }
 
