@@ -85,13 +85,17 @@ pub fn update(root: &Path) -> Result<String> {
     download(&url, &zip)?;
     let stage = verify(tmp.path(), &tag)?;
     let _lock = apply_lock()?;
+    ensure!(
+        version(&read(root.join("VERSION"))?)? == version(env!("CARGO_PKG_VERSION"))?,
+        "Restart Omarchy before updating again"
+    );
     install_release(root, &stage)?;
     Ok(format!(
         "Updated to {tag}. Exit the tray app and reopen Omarchy."
     ))
 }
 
-const EXE: &str = "dist/OmarchyThemeSystem.exe";
+pub const EXE: &str = "dist/OmarchyThemeSystem.exe";
 const MANIFEST: &str = "themes/bundled.json";
 
 fn sha256(path: &Path) -> Result<String> {
@@ -161,7 +165,12 @@ fn unchanged(dir: &Path, name: &str, manifest: &Value) -> Result<bool> {
     Ok(expected == 0)
 }
 
-fn install_release(root: &Path, stage: &Path) -> Result<()> {
+fn previous(root: &Path) -> PathBuf {
+    root.join(EXE)
+        .with_extension(format!("previous-{}", env!("CARGO_PKG_VERSION")))
+}
+
+pub fn install_release(root: &Path, stage: &Path) -> Result<()> {
     for dir in ["themes", "templates", "icons", "dist"] {
         check_path(&root.join(dir))?;
     }
@@ -211,11 +220,13 @@ fn install_release(root: &Path, stage: &Path) -> Result<()> {
     let exe = root.join(EXE);
     check_path(&exe)?;
     check_path(&root.join("VERSION"))?;
-    let previous = exe.with_extension(format!("previous-{}", env!("CARGO_PKG_VERSION")));
-    ensure!(
-        !previous.try_exists()?,
-        "Restart Omarchy before updating again"
-    );
+    let previous = previous(root);
+    // Reinstalling the current version can leave the same backup name.
+    if previous.try_exists()? {
+        check_path(&previous)?;
+        ensure!(previous.is_file(), "Unexpected backup directory");
+        moves.push((previous.clone(), backup.path().join("previous.exe")));
+    }
     moves.push((exe.clone(), previous));
     moves.push((stage.join(EXE), exe));
     // The final rename replaces VERSION atomically. Nothing fallible follows it.
@@ -322,6 +333,8 @@ mod tests {
         write(&checksum, format!("{}  release.zip", sha256(&zip)?))?;
         let stage = verify(tmp.path(), "v2.2.0")?;
 
+        // A same-version reinstall already saved a previous executable.
+        write(previous(&root), "older")?;
         let lock = fs::OpenOptions::new()
             .read(true)
             .share_mode(1)
@@ -335,6 +348,7 @@ mod tests {
         for path in files {
             assert_eq!(read(root.join(path))?, "old");
         }
+        assert_eq!(read(previous(&root))?, "older");
         assert_eq!(read(root.join("VERSION"))?, "v2.1.0");
         assert_eq!(prefs(root.join(MANIFEST))?, old);
         assert!(!root.join("themes/fresh").exists());
@@ -343,6 +357,7 @@ mod tests {
         for path in files {
             assert_eq!(read(root.join(path))?, "new");
         }
+        assert_eq!(read(previous(&root))?, "old");
         assert_eq!(read(root.join("VERSION"))?, "v2.2.0");
         assert_eq!(prefs(root.join(MANIFEST))?, new);
         assert_eq!(read(root.join("themes/fresh/colors.toml"))?, "new");

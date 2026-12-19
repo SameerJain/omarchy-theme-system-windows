@@ -207,6 +207,18 @@ fn run(root: &Path, history: bool, args: &[&str]) {
 }
 
 #[test]
+fn exe_needs_no_visual_cpp_runtime() {
+    let exe = fs::read(env!("CARGO_BIN_EXE_omarchy-theme-system")).unwrap();
+    for dll in [
+        b"VCRUNTIME140".as_slice(),
+        b"vcruntime140",
+        b"api-ms-win-crt",
+    ] {
+        assert!(!exe.windows(dll.len()).any(|w| w == dll));
+    }
+}
+
+#[test]
 fn apply_is_idempotent_and_undo_and_restore_give_back_the_originals() {
     let tmp = tempfile::tempdir().unwrap();
     let root = &tmp.path().join("sandbox");

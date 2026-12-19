@@ -5,7 +5,7 @@ use std::{
     env,
     ffi::{OsStr, OsString, c_void},
     fs, io,
-    os::windows::ffi::{OsStrExt, OsStringExt},
+    os::windows::ffi::OsStrExt,
     path::{Path, PathBuf},
     process::Command,
     ptr::{null, null_mut},
@@ -15,7 +15,11 @@ use std::{
 use windows_sys::{
     Win32::{
         Foundation::*,
-        System::{Com::*, LibraryLoader::GetModuleHandleW, Threading::CreateMutexW},
+        System::{
+            Com::*,
+            LibraryLoader::GetModuleHandleW,
+            Threading::{CreateMutexW, OpenMutexW, SYNCHRONIZATION_SYNCHRONIZE},
+        },
         UI::{HiDpi::*, Shell::*, WindowsAndMessaging::*},
     },
     core::{GUID, w},
@@ -52,6 +56,38 @@ fn allow_missing(result: io::Result<()>) -> io::Result<()> {
     }
 }
 
+/// The folder this app was last started from, unless it is a source checkout.
+pub fn installed() -> Option<PathBuf> {
+    let key = RegKey::predef(HKEY_CURRENT_USER)
+        .open_subkey(UNINSTALL)
+        .ok()?;
+    let root = PathBuf::from(key.get_value::<OsString, _>("InstallLocation").ok()?);
+    (root.join("VERSION").is_file() && !root.join(".git").exists()).then_some(root)
+}
+
+/// Closes a running tray app and picker, then waits for the tray app to exit.
+pub fn close() -> Result<()> {
+    unsafe {
+        for hwnd in [
+            FindWindowW(CLASS, null()),
+            FindWindowW(null(), wide(NAME).as_ptr()),
+        ] {
+            if !hwnd.is_null() {
+                PostMessageW(hwnd, WM_CLOSE, 0, 0);
+            }
+        }
+        for _ in 0..100 {
+            let mutex = OpenMutexW(SYNCHRONIZATION_SYNCHRONIZE, 0, CLASS);
+            if mutex.is_null() {
+                return Ok(());
+            }
+            CloseHandle(mutex);
+            thread::sleep(std::time::Duration::from_millis(100));
+        }
+    }
+    anyhow::bail!("Omarchy is still busy. Exit it from the tray and run the installer again")
+}
+
 pub fn startup(on: bool) -> Result<()> {
     if env::var_os("OMARCHY_TEST").is_some() {
         return Ok(());
@@ -66,19 +102,7 @@ pub fn startup(on: bool) -> Result<()> {
 }
 
 fn shortcut_path() -> Result<PathBuf> {
-    let mut buf = [0; 260];
-    let hr = unsafe {
-        SHGetFolderPathW(
-            null_mut(),
-            CSIDL_PROGRAMS as i32,
-            null_mut(),
-            0,
-            buf.as_mut_ptr(),
-        )
-    };
-    ensure!(hr == 0 && buf[0] != 0, "Cannot locate Start menu ({hr:#x})");
-    let end = buf.iter().position(|&c| c == 0).unwrap_or(buf.len());
-    Ok(PathBuf::from(OsString::from_wide(&buf[..end])).join("Omarchy Theme System.lnk"))
+    Ok(crate::known_folder(CSIDL_PROGRAMS)?.join("Omarchy Theme System.lnk"))
 }
 
 // windows-sys exposes the ShellLink class but not its COM interface methods.

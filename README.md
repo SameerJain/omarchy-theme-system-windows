@@ -6,10 +6,18 @@ so community Omarchy themes install straight from their GitHub URL.
 
 ## Install
 
-Download `OmarchyThemeSystem-win-x64.zip` from the
-[latest release](https://github.com/SameerJain/omarchy-theme-system-windows/releases/latest),
-extract it anywhere, and run `dist\OmarchyThemeSystem.exe`. The release is
-self-contained; no .NET Desktop Runtime install is required. Or build from source:
+Download [OmarchyThemeSystem-Setup.exe](https://github.com/SameerJain/omarchy-theme-system-windows/releases/latest/download/OmarchyThemeSystem-Setup.exe)
+and open it. It installs to `%LOCALAPPDATA%\Programs\OmarchyThemeSystem` without
+asking for admin, adds a Start menu entry and opens the picker. Running it over an
+existing install updates it and keeps themes you edited. `--quiet` installs without
+a window. Nothing else needs to be installed first.
+
+The installer isn't signed, so Windows may say it protected your PC. If you trust
+this download, choose **More info**, then **Run anyway**.
+
+The release also has `OmarchyThemeSystem-win-x64.zip`. The **Update** button uses
+it, and you can extract it anywhere and run `dist\OmarchyThemeSystem.exe`.
+Or build from source:
 
 ```powershell
 git clone https://github.com/SameerJain/omarchy-theme-system-windows.git
@@ -137,12 +145,14 @@ dist\OmarchyThemeSystem.exe -Restore -Apps flow,obsidian
 - **Windows** — dark/light mode, accent color, desktop wallpaper (Omarchy's own
   art from `themes\<theme>\backgrounds\`, first file by name). Windows uses **Fill** by default.
   It crops the edges when the image and screen have different aspect ratios.
-  If a theme has several backgrounds, Omarchy assigns one per monitor via `IDesktopWallpaper`. The set and order match upstream [omarchy-themes-backgrounds](https://github.com/omacom/omarchy-themes-backgrounds); where we had the same picture at a higher resolution we kept ours. Some are `.webp`, which Windows 11 shows natively. `-Wallpaper <path|keep>` overrides.
+  If a theme has several backgrounds, Omarchy assigns one per monitor via `IDesktopWallpaper`. The set and order match upstream [omarchy-themes-backgrounds](https://github.com/omacom/omarchy-themes-backgrounds); where we had the same picture at a higher resolution we kept ours. Some are `.webp`. Windows 11 shows them directly, and Windows 10 gets a PNG copy. `-Wallpaper <path|keep>` overrides.
 - **Flow Launcher** — `Win11Dark`/`Win11Light` to match (stopped first so it
   can't revert the write, then restarted).
 - **PowerToys** — theme locked to dark/light/system to match (was `system`).
 - **PowerShell (5.1 + 7, incl. VS Code integrated)** — PSReadLine colors + prompt
-  in theme green/accent. Idempotent block marked `# >>> Omarchy`.
+  in theme green/accent. Idempotent block marked `# >>> Omarchy`. Windows
+  blocks PowerShell 5.1 scripts by default, so Omarchy skips 5.1 until you run
+  `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned` in it.
 - **Obsidian** — per-theme snippet `omarchy-<theme>.css`, rendered into every
   vault from Omarchy's official `obsidian.css.tpl` template and enabled
   automatically; base theme flips dark/light with the palette. Stopped first so

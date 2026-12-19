@@ -104,7 +104,8 @@
   },
   {
     "key": "shell",
-    "label": "Shell prompt"
+    "label": "Shell prompt",
+    "note": "Skips PowerShell 5.1 while Windows blocks its scripts"
   },
   {
     "key": "starship",
@@ -225,7 +226,7 @@
     "key": "rainmeter",
     "label": "Rainmeter",
     "paths": [
-      "C:\\Program Files\\Rainmeter\\Rainmeter.exe"
+      "PROGRAMFILES\\Rainmeter\\Rainmeter.exe"
     ]
   },
   {

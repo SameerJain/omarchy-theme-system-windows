@@ -423,8 +423,33 @@ Text=%1
         .collect()
 }
 
+// Rainmeter records its skin folder, which can be anywhere.
+fn skin_path(ini: &[u8]) -> Option<PathBuf> {
+    let text = if ini.starts_with(&[0xff, 0xfe]) {
+        let units: Vec<_> = ini[2..]
+            .chunks_exact(2)
+            .map(|b| u16::from_le_bytes([b[0], b[1]]))
+            .collect();
+        String::from_utf16_lossy(&units)
+    } else {
+        String::from_utf8_lossy(ini).into_owned()
+    };
+    text.lines()
+        .find_map(|l| l.trim().strip_prefix("SkinPath="))
+        .map(PathBuf::from)
+        .filter(|p| p.is_absolute())
+}
+
 fn rainmeter(c: &Context) -> Result<()> {
-    let path = c.home.join("Documents/Rainmeter/Skins/Omarchy/Omarchy.ini");
+    let skins = match fs::read(c.roaming.join("Rainmeter/Rainmeter.ini")) {
+        Ok(ini) => skin_path(&ini),
+        Err(_) => None,
+    };
+    let skins = match skins {
+        Some(dir) => dir,
+        None => crate::documents(c)?.join("Rainmeter/Skins"),
+    };
+    let path = skins.join("Omarchy/Omarchy.ini");
     let exe = program_files().join("Rainmeter/Rainmeter.exe");
     let exe = if c.test || exe.is_file() {
         exe
@@ -1100,6 +1125,12 @@ mod tests {
                 .collect::<Vec<_>>(),
         )?;
         assert!(ini.contains("Café") && ini.contains("Accent=0102fe\r\n"));
+        let custom: Vec<_> = "\u{feff}[Rainmeter]\r\nSkinPath=D:\\Skins\\\r\n"
+            .encode_utf16()
+            .flat_map(u16::to_le_bytes)
+            .collect();
+        assert_eq!(skin_path(&custom), Some(r"D:\Skins".into()));
+        assert_eq!(skin_path(b"[Rainmeter]\r\nSkinPath=Skins\r\n"), None);
         let colors = scheme(&c);
         assert!(
             colors.contains("subtext = 888888\r\n")

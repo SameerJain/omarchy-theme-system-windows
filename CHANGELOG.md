@@ -1,5 +1,16 @@
 # Changelog
 
+## 2.1.3
+
+Download `OmarchyThemeSystem-Setup.exe` and open it. Nothing to extract. The zip is still here for the Update button.
+
+- New one-click installer. Over an existing install it updates the app and keeps themes you edited.
+- The app no longer needs the Visual C++ runtime, so it opens on a clean Windows install.
+- PowerShell 5.1 is skipped while Windows blocks its scripts. Before, each new window could show an error.
+- WebP wallpapers work on Windows 10.
+- The top left of the picker shows only the version number.
+- Rainmeter and the Pictures list work when those folders were moved, for example by OneDrive.
+
 ## 2.1.2
 
 Updating from 2.1.0 on a slow connection? Download this release by hand. The 2.1.0 updater gives up after four minutes.

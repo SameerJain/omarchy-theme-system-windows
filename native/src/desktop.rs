@@ -403,6 +403,33 @@ fn spread(images: &[Vec<u16>]) -> bool {
     }
 }
 
+fn windows_10() -> bool {
+    RegKey::predef(HKEY_LOCAL_MACHINE)
+        .open_subkey(r"SOFTWARE\Microsoft\Windows NT\CurrentVersion")
+        .and_then(|k| k.get_value::<String, _>("CurrentBuildNumber"))
+        .is_ok_and(|b| b.parse().is_ok_and(|b: u32| b < 22000))
+}
+
+// Windows 10 cannot show WebP wallpapers, so give it a PNG copy.
+fn png_copy(path: PathBuf, dir: &Path) -> Result<PathBuf> {
+    use std::hash::{DefaultHasher, Hash, Hasher};
+    if !path
+        .extension()
+        .is_some_and(|e| e.eq_ignore_ascii_case("webp"))
+    {
+        return Ok(path);
+    }
+    let mut hash = DefaultHasher::new();
+    (&path, path.metadata()?.modified()?).hash(&mut hash);
+    let out = dir.join(format!("{:x}.png", hash.finish()));
+    if !out.is_file() {
+        let mut png = io::Cursor::new(Vec::new());
+        image::open(&path)?.write_to(&mut png, image::ImageFormat::Png)?;
+        crate::write(&out, png.into_inner())?;
+    }
+    Ok(out)
+}
+
 fn wallpaper(c: &Context, b: &Value) -> Result<()> {
     if c.wallpaper.eq_ignore_ascii_case("keep") {
         return Ok(());
@@ -431,6 +458,15 @@ fn wallpaper(c: &Context, b: &Value) -> Result<()> {
             c.t["name"].as_str().context("Missing theme name")?,
             &c.wallpaper,
         )?
+    };
+    let paths = if !c.restore && windows_10() {
+        let dir = crate::data_dir().join("wallpapers");
+        paths
+            .into_iter()
+            .map(|p| png_copy(p, &dir))
+            .collect::<Result<_>>()?
+    } else {
+        paths
     };
     let Some(first) = paths.first() else {
         return Ok(());
@@ -698,6 +734,19 @@ mod tests {
         assert_eq!(office_theme(false, &saved), 6);
         assert_eq!(office_theme(true, &saved), 4);
         assert!(office_theme(true, &json!({})).is_null());
+        Ok(())
+    }
+
+    #[test]
+    fn webp_becomes_png_and_other_images_stay() -> Result<()> {
+        let tmp = tempfile::tempdir()?;
+        let webp = tmp.path().join("a.webp");
+        image::RgbImage::from_pixel(3, 2, image::Rgb([1, 2, 3])).save(&webp)?;
+        let out = png_copy(webp.clone(), tmp.path())?;
+        let image = image::open(&out)?.into_rgb8();
+        assert_eq!((image.dimensions(), image[(0, 0)].0), ((3, 2), [1, 2, 3]));
+        assert_eq!(png_copy(webp, tmp.path())?, out);
+        assert_eq!(png_copy("b.jpg".into(), tmp.path())?, Path::new("b.jpg"));
         Ok(())
     }
 

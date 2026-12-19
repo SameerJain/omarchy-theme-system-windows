@@ -14,6 +14,7 @@ mod desktop;
 mod editors;
 mod history;
 mod picker;
+mod setup;
 mod shell;
 mod tray;
 mod updates;
@@ -32,6 +33,32 @@ pub struct Context {
 }
 fn data_dir() -> PathBuf {
     PathBuf::from(env::var_os("LOCALAPPDATA").unwrap()).join("OmarchyThemeSystem")
+}
+// Asks Windows, because OneDrive and users move Documents and Pictures.
+fn known_folder(csidl: u32) -> Result<PathBuf> {
+    use std::os::windows::ffi::OsStringExt;
+    let mut buf = [0; 260];
+    let hr = unsafe {
+        windows_sys::Win32::UI::Shell::SHGetFolderPathW(
+            std::ptr::null_mut(),
+            csidl as i32,
+            std::ptr::null_mut(),
+            0,
+            buf.as_mut_ptr(),
+        )
+    };
+    ensure!(
+        hr == 0 && buf[0] != 0,
+        "Cannot locate folder {csidl} ({hr:#x})"
+    );
+    let end = buf.iter().position(|&c| c == 0).unwrap_or(buf.len());
+    Ok(std::ffi::OsString::from_wide(&buf[..end]).into())
+}
+fn documents(c: &Context) -> Result<PathBuf> {
+    if c.test {
+        return Ok(c.home.join("Documents"));
+    }
+    known_folder(windows_sys::Win32::UI::Shell::CSIDL_PERSONAL)
 }
 fn read(path: impl AsRef<Path>) -> Result<String> {
     Ok(fs::read_to_string(path.as_ref())
@@ -241,6 +268,9 @@ fn check_errors(errors: Vec<String>) -> Result<()> {
     Ok(())
 }
 fn start() -> Result<()> {
+    if setup::start(env::args().any(|a| a == "--quiet"))? {
+        return Ok(());
+    }
     let exe = env::current_exe()?;
     let root = exe
         .ancestors()

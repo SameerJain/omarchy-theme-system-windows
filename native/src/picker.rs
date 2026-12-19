@@ -113,9 +113,9 @@ impl Picker {
             self.walls.push(dir.join("preview.png"))
         }
         self.theme_walls = self.walls.len();
-        self.walls.extend(wallpapers(
-            PathBuf::from(env::var_os("USERPROFILE").unwrap()).join("Pictures"),
-        ));
+        if let Ok(dir) = known_folder(windows_sys::Win32::UI::Shell::CSIDL_MYPICTURES) {
+            self.walls.extend(wallpapers(dir));
+        }
         self.choose_wall(&history::wallpaper(
             &self.state,
             self.list[i]["name"].as_str().unwrap(),
@@ -339,12 +339,11 @@ impl eframe::App for Picker {
             }
         }
         egui::CentralPanel::default()
-            .frame(egui::Frame::new().fill(Color32::from_rgb(22, 25, 33)).inner_margin(18))
+            .frame(frame())
             .show(ui, |ui| {
                 ui.spacing_mut().item_spacing = Vec2::new(10., 9.);
                 ui.spacing_mut().interact_size.y = 28.;
                 ui.horizontal(|ui| {
-                    ui.heading("Omarchy");
                     ui.weak(env!("CARGO_PKG_VERSION"));
                     ui.separator();
                     if ui.checkbox(&mut self.daily, "New random theme every day").changed() {
@@ -615,6 +614,41 @@ impl eframe::App for Picker {
             });
     }
 }
+pub fn frame() -> egui::Frame {
+    egui::Frame::new()
+        .fill(Color32::from_rgb(22, 25, 33))
+        .inner_margin(18)
+}
+pub fn icon() -> Result<egui::IconData> {
+    let icon = image::load_from_memory(include_bytes!("../../app/app.ico"))?.into_rgba8();
+    Ok(egui::IconData {
+        width: icon.width(),
+        height: icon.height(),
+        rgba: icon.into_raw(),
+    })
+}
+pub fn style(ctx: &egui::Context) {
+    if let Some(windows) = env::var_os("SystemRoot")
+        && let Ok(bytes) = fs::read(PathBuf::from(windows).join("Fonts/arial.ttf"))
+    {
+        let mut fonts = egui::FontDefinitions::default();
+        fonts
+            .font_data
+            .insert("Arial".into(), egui::FontData::from_owned(bytes).into());
+        for family in fonts.families.values_mut() {
+            family.insert(0, "Arial".into());
+        }
+        ctx.set_fonts(fonts);
+    }
+    // The window is always dark, even when a light theme changes Windows.
+    ctx.set_theme(egui::Theme::Dark);
+    ctx.send_viewport_cmd(egui::ViewportCommand::SetTheme(egui::SystemTheme::Dark));
+    let mut visuals = egui::Visuals::dark();
+    visuals.widgets.noninteractive.fg_stroke.color = Color32::from_rgb(231, 235, 245);
+    visuals.weak_text_color = Some(Color32::from_rgb(163, 174, 194));
+    visuals.selection.bg_fill = Color32::from_rgb(42, 73, 105);
+    ctx.set_visuals(visuals);
+}
 pub fn open(root: &Path, smoke: bool) -> Result<()> {
     fs::create_dir_all(data_dir())?;
     let instance = fs::File::create(data_dir().join("picker.lock"))?;
@@ -692,14 +726,9 @@ pub fn open(root: &Path, smoke: bool) -> Result<()> {
         first: true,
     };
     app.select(idx);
-    let icon = image::load_from_memory(include_bytes!("../../app/app.ico"))?.into_rgba8();
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
-            .with_icon(egui::IconData {
-                width: icon.width(),
-                height: icon.height(),
-                rgba: icon.into_raw(),
-            })
+            .with_icon(icon()?)
             .with_inner_size(if smoke && env::var_os("OMARCHY_SMALL").is_some() {
                 [820., 560.]
             } else {
@@ -712,27 +741,7 @@ pub fn open(root: &Path, smoke: bool) -> Result<()> {
         "Omarchy Theme System for Windows",
         options,
         Box::new(move |cc| {
-            if let Some(windows) = env::var_os("SystemRoot")
-                && let Ok(bytes) = fs::read(PathBuf::from(windows).join("Fonts/arial.ttf"))
-            {
-                let mut fonts = egui::FontDefinitions::default();
-                fonts
-                    .font_data
-                    .insert("Arial".into(), egui::FontData::from_owned(bytes).into());
-                for family in fonts.families.values_mut() {
-                    family.insert(0, "Arial".into());
-                }
-                cc.egui_ctx.set_fonts(fonts);
-            }
-            // The window is always dark, even when a light theme changes Windows.
-            cc.egui_ctx.set_theme(egui::Theme::Dark);
-            cc.egui_ctx
-                .send_viewport_cmd(egui::ViewportCommand::SetTheme(egui::SystemTheme::Dark));
-            let mut visuals = egui::Visuals::dark();
-            visuals.widgets.noninteractive.fg_stroke.color = Color32::from_rgb(231, 235, 245);
-            visuals.weak_text_color = Some(Color32::from_rgb(163, 174, 194));
-            visuals.selection.bg_fill = Color32::from_rgb(42, 73, 105);
-            cc.egui_ctx.set_visuals(visuals);
+            style(&cc.egui_ctx);
             Ok(Box::new(app))
         }),
     )

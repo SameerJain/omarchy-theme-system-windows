@@ -8,13 +8,13 @@ use std::{
     path::{Path, PathBuf},
     process::Command,
 };
-use windows_sys::Win32::UI::{
-    Shell::{CSIDL_PERSONAL, SHGetFolderPathW},
-    WindowsAndMessaging::{
-        HWND_BROADCAST, SMTO_ABORTIFHUNG, SendMessageTimeoutW, WM_SETTINGCHANGE,
-    },
+use windows_sys::Win32::UI::WindowsAndMessaging::{
+    HWND_BROADCAST, SMTO_ABORTIFHUNG, SendMessageTimeoutW, WM_SETTINGCHANGE,
 };
-use winreg::{RegKey, enums::HKEY_CURRENT_USER};
+use winreg::{
+    RegKey,
+    enums::{HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE},
+};
 
 const MARK: &str = "# created by Omarchy for Windows";
 const ANSI: [&str; 8] = [
@@ -112,28 +112,37 @@ pub fn run(c: &Context, key: &str) -> Result<()> {
     }
 }
 
+fn allows_scripts(policy: Option<&str>) -> bool {
+    policy.is_some_and(|p| {
+        ["RemoteSigned", "Unrestricted", "Bypass"]
+            .iter()
+            .any(|v| p.eq_ignore_ascii_case(v))
+    })
+}
+
+// Windows PowerShell 5.1 blocks scripts by default. A profile would then show an error in every window.
+fn powershell_5_runs_profiles() -> bool {
+    const POLICY: &str = r"SOFTWARE\Policies\Microsoft\Windows\PowerShell";
+    const LOCAL: &str = r"SOFTWARE\Microsoft\PowerShell\1\ShellIds\Microsoft.PowerShell";
+    let policy = [
+        (HKEY_LOCAL_MACHINE, POLICY),
+        (HKEY_CURRENT_USER, POLICY),
+        (HKEY_CURRENT_USER, LOCAL),
+        (HKEY_LOCAL_MACHINE, LOCAL),
+    ]
+    .into_iter()
+    .find_map(|(hive, path)| {
+        let key = RegKey::predef(hive).open_subkey(path).ok()?;
+        if key.get_value::<u32, _>("EnableScripts").ok() == Some(0) {
+            return Some("Restricted".to_owned());
+        }
+        key.get_value::<String, _>("ExecutionPolicy").ok()
+    });
+    allows_scripts(policy.as_deref())
+}
+
 fn shell(c: &Context) -> Result<()> {
-    let docs = if c.test {
-        c.home.join("Documents")
-    } else {
-        let mut buf = [0u16; 260];
-        let hr = unsafe {
-            SHGetFolderPathW(
-                std::ptr::null_mut(),
-                CSIDL_PERSONAL as i32,
-                std::ptr::null_mut(),
-                0,
-                buf.as_mut_ptr(),
-            )
-        };
-        ensure!(hr == 0 && buf[0] != 0, "Cannot locate Documents ({hr:x})");
-        PathBuf::from(String::from_utf16(
-            &buf[..buf
-                .iter()
-                .position(|v| *v == 0)
-                .context("Invalid Documents path")?],
-        )?)
-    };
+    let docs = crate::documents(c)?;
     let mut block = String::new();
     if !c.restore {
         let t = &c.t;
@@ -186,14 +195,23 @@ try {{
     ] {
         let path = docs.join(name);
         let old = optional(&path)?;
+        let block = if c.test || !name.starts_with("Windows") || powershell_5_runs_profiles() {
+            block.as_str()
+        } else {
+            ""
+        };
         let mut next = managed.replace_all(&old, "").into_owned();
         if !block.is_empty() {
             if !next.is_empty() && !next.ends_with('\n') {
                 next.push_str("\r\n")
             }
-            next.push_str(&block);
+            next.push_str(block);
         }
         if old != next {
+            if next.is_empty() && !bak(&path).try_exists()? {
+                fs::remove_file(path)?;
+                continue;
+            }
             if !c.restore {
                 backup(&path)?;
             }
@@ -866,6 +884,13 @@ mod tests {
             run(&c, key)?;
         }
         assert_eq!(read(profile)?, "# mine\n");
+        assert!(
+            !c.home
+                .join("Documents/WindowsPowerShell/Microsoft.PowerShell_profile.ps1")
+                .exists()
+        );
+        assert!(allows_scripts(Some("remotesigned")));
+        assert!(!allows_scripts(Some("AllSigned")) && !allows_scripts(None));
         assert_eq!(fs::read(sp)?, star.as_bytes());
         assert_eq!(read(al)?, "[window]\nopacity = 0.9\n");
         assert!(wez.is_file());
